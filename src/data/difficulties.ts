@@ -1,0 +1,58 @@
+import type { DifficultyConfig, DifficultyId } from '../types/game';
+
+export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
+  easy: {
+    id: 'easy',
+    name: 'Easy',
+    subtitle: 'Chill Flow',
+    icon: '🌱',
+    initialTime: 55,
+    maxTimeCap: 70,
+    drainMultiplier: 0.8,
+    wave1Target: 320,
+    waveTargetGrowth: 1.35,
+    wordTimeBonus: 0.5,
+    waveClearTimeBonus: 6,
+    bonusWPerWave: 3,
+    mistakeTimePenalty: 0,
+    bossIntervalWaves: 3,
+  },
+  normal: {
+    id: 'normal',
+    name: 'Normal',
+    subtitle: 'Typolatro Standard',
+    icon: '⚡',
+    initialTime: 40,
+    maxTimeCap: 55,
+    drainMultiplier: 1.0,
+    wave1Target: 400,
+    waveTargetGrowth: 1.42,
+    wordTimeBonus: 0.35,
+    waveClearTimeBonus: 5,
+    bonusWPerWave: 0,
+    mistakeTimePenalty: 0,
+    bossIntervalWaves: 3,
+  },
+  hard: {
+    id: 'hard',
+    name: 'Hard',
+    subtitle: 'Overdrive',
+    icon: '🔥',
+    initialTime: 30,
+    maxTimeCap: 45,
+    drainMultiplier: 1.25,
+    wave1Target: 500,
+    waveTargetGrowth: 1.48,
+    wordTimeBonus: 0.25,
+    waveClearTimeBonus: 4,
+    bonusWPerWave: 3,
+    mistakeTimePenalty: 0.5,
+    bossIntervalWaves: 2,
+  },
+};
+
+export const DIFFICULTY_LIST: readonly DifficultyConfig[] = [
+  DIFFICULTIES.easy,
+  DIFFICULTIES.normal,
+  DIFFICULTIES.hard,
+];

@@ -27,7 +27,9 @@ export type HelperKind =
   | 'wave-skip'
   | 'time-surge'
   | 'streak-boost'
-  | 'silence-boss';
+  | 'silence-boss'
+  | 'tiny-words'
+  | 'gold-rush';
 
 export interface HelperDef {
   id: string;
@@ -98,10 +100,30 @@ export interface FloatingPopup {
   y?: number;
 }
 
+export type DifficultyId = 'easy' | 'normal' | 'hard';
+
+export interface DifficultyConfig {
+  id: DifficultyId;
+  name: string;
+  subtitle: string;
+  icon: string;
+  initialTime: number;
+  maxTimeCap: number;
+  drainMultiplier: number;
+  wave1Target: number;
+  waveTargetGrowth: number;
+  wordTimeBonus: number;
+  waveClearTimeBonus: number;
+  bonusWPerWave: number;
+  mistakeTimePenalty: number;
+  bossIntervalWaves: number;
+}
+
 export type GamePhase = 'menu' | 'idle' | 'playing' | 'shop' | 'gameover';
 
 export interface RunStats {
   score: number;
+  difficulty: DifficultyId;
   wCoins: number;
   lastWaveReward: number;
   wave: number;

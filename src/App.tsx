@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DifficultyModal } from './components/DifficultyModal';
 import { GameOverModal } from './components/GameOverModal';
 import { HelperRow } from './components/HelperRow';
 import { JokerRow } from './components/JokerRow';
@@ -8,15 +9,18 @@ import { ScoreHud } from './components/ScoreHud';
 import { ShopModal } from './components/ShopModal';
 import { TutorialModal } from './components/TutorialModal';
 import { TypingArena } from './components/TypingArena';
+import { DIFFICULTIES } from './data/difficulties';
 import {
   BOSS_MODIFIERS,
   evaluateWordScore,
   generateShopInventory,
   getJokerSellValue,
 } from './data/jokers';
-import { generateWordQueue } from './data/words';
+import { generateShortWordQueue, generateWordQueue } from './data/words';
 import type {
   BossModifier,
+  DifficultyConfig,
+  DifficultyId,
   FloatingPopup,
   GamePhase,
   HelperDef,
@@ -38,11 +42,6 @@ import {
 const MAX_JOKERS = 5;
 const MAX_HELPERS = 3;
 const REROLL_COST = 4;
-const INITIAL_TIME = 40;
-const MAX_TIME_CAP = 55;
-const WAVE_CLEAR_TIME_BONUS = 5;
-const WORD_COMPLETE_TIME_BONUS = 0.35;
-const WAVE_1_TARGET = 400;
 const SAVE_KEY = 'typolatro_save_v1';
 
 interface SavedGameState {
@@ -81,16 +80,18 @@ function loadSavedState(): SavedGameState | null {
   }
 }
 
-function createInitialStats(): RunStats {
+function createInitialStats(difficulty: DifficultyId = 'normal'): RunStats {
+  const diff = DIFFICULTIES[difficulty];
   return {
     score: 0,
+    difficulty,
     wCoins: 0,
     lastWaveReward: 0,
     wave: 1,
-    waveTarget: WAVE_1_TARGET,
+    waveTarget: diff.wave1Target,
     waveProgress: 0,
-    timeLeft: INITIAL_TIME,
-    maxTime: INITIAL_TIME,
+    timeLeft: diff.initialTime,
+    maxTime: diff.initialTime,
     wpm: 0,
     rawWpm: 0,
     accuracy: 100,
@@ -106,14 +107,18 @@ function createInitialStats(): RunStats {
   };
 }
 
-function getBossForWave(wave: number): BossModifier | null {
-  if (wave % 3 !== 0) return null;
-  const idx = Math.floor(wave / 3 - 1) % BOSS_MODIFIERS.length;
+function getBossForWave(wave: number, bossIntervalWaves: number): BossModifier | null {
+  if (wave % bossIntervalWaves !== 0) return null;
+  const idx = Math.floor(wave / bossIntervalWaves - 1) % BOSS_MODIFIERS.length;
   return BOSS_MODIFIERS[idx];
 }
 
-function computeWaveTarget(wave: number, boss: BossModifier | null): number {
-  const base = Math.round(WAVE_1_TARGET * Math.pow(1.42, wave - 1));
+function computeWaveTarget(
+  wave: number,
+  boss: BossModifier | null,
+  diff: DifficultyConfig,
+): number {
+  const base = Math.round(diff.wave1Target * Math.pow(diff.waveTargetGrowth, wave - 1));
   return boss?.id === 'the-taxman' ? Math.round(base * 1.3) : base;
 }
 
@@ -122,6 +127,7 @@ export function App() {
 
   const [phase, setPhase] = useState<GamePhase>('menu');
   const [showTutorial, setShowTutorial] = useState(false);
+  const [showDifficultyModal, setShowDifficultyModal] = useState(false);
   const [savedPreview, setSavedPreview] = useState<SavedGameState | null>(() => initialSave);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [wordQueue, setWordQueue] = useState<string[]>(() =>
@@ -131,8 +137,10 @@ export function App() {
     () => initialSave?.currentWordIndex ?? 0,
   );
   const [typedText, setTypedText] = useState<string>(() => initialSave?.typedText ?? '');
-  const [runStats, setRunStats] = useState<RunStats>(
-    () => initialSave?.runStats ?? createInitialStats(),
+  const [runStats, setRunStats] = useState<RunStats>(() =>
+    initialSave?.runStats
+      ? { ...initialSave.runStats, difficulty: initialSave.runStats.difficulty ?? 'normal' }
+      : createInitialStats('normal'),
   );
   const [ownedJokers, setOwnedJokers] = useState<JokerDef[]>(
     () => initialSave?.ownedJokers ?? [],
@@ -144,6 +152,7 @@ export function App() {
   const [isScoreSurgeActive, setIsScoreSurgeActive] = useState<boolean>(
     () => initialSave?.isScoreSurgeActive ?? false,
   );
+  const [goldRushRemaining, setGoldRushRemaining] = useState<number>(0);
   const [activeBoss, setActiveBoss] = useState<BossModifier | null>(
     () => initialSave?.activeBoss ?? null,
   );
@@ -229,7 +238,9 @@ export function App() {
     });
   }, [muted]);
 
-  const handleRestart = useCallback(() => {
+  const currentDiff = DIFFICULTIES[runStats.difficulty ?? 'normal'];
+
+  const startNewRun = useCallback((difficulty: DifficultyId) => {
     bgmEngine.stop();
     try {
       window.localStorage.removeItem(SAVE_KEY);
@@ -241,11 +252,12 @@ export function App() {
     setWordQueue(generateWordQueue(45, false));
     setCurrentWordIndex(0);
     setTypedText('');
-    setRunStats(createInitialStats());
+    setRunStats(createInitialStats(difficulty));
     setOwnedJokers([]);
     setOwnedHelpers([]);
     setShopItems([]);
     setIsScoreSurgeActive(false);
+    setGoldRushRemaining(0);
     setActiveBoss(null);
     setTriggeredJokerIds([]);
     setFloatingPopups([]);
@@ -259,7 +271,12 @@ export function App() {
     gameOverPlayedRef.current = false;
     setSavedPreview(null);
     setShowTutorial(false);
+    setShowDifficultyModal(false);
   }, []);
+
+  const handleRestart = useCallback(() => {
+    startNewRun(runStats.difficulty ?? 'normal');
+  }, [startNewRun, runStats.difficulty]);
 
   const handleContinueGame = useCallback(() => {
     const save = loadSavedState();
@@ -269,7 +286,7 @@ export function App() {
     setWordQueue(save.wordQueue.length ? save.wordQueue : generateWordQueue(45, false));
     setCurrentWordIndex(save.currentWordIndex ?? 0);
     setTypedText(save.typedText ?? '');
-    setRunStats(save.runStats);
+    setRunStats({ ...save.runStats, difficulty: save.runStats.difficulty ?? 'normal' });
     setOwnedJokers(save.ownedJokers ?? []);
     setOwnedHelpers(save.ownedHelpers ?? []);
     setShopItems(save.shopItems ?? []);
@@ -324,7 +341,9 @@ export function App() {
   }, [
     effectivePhase,
     showTutorial,
+    showDifficultyModal,
     isPaused,
+    currentDiff,
     wordQueue,
     currentWordIndex,
     typedText,
@@ -398,7 +417,8 @@ export function App() {
 
       setRunStats((prev) => {
         const waveDrainScale = Math.min(2.2, 1 + (prev.wave - 1) * 0.08);
-        const deltaSec = (deltaMs / 1000) * bossDrainMultiplier * waveDrainScale;
+        const deltaSec =
+          (deltaMs / 1000) * bossDrainMultiplier * waveDrainScale * currentDiff.drainMultiplier;
         const nextTime = Math.max(0, prev.timeLeft - deltaSec);
         const minutes = Math.max(0.05, activePlayMsRef.current / 60000);
         const wpm = prev.correctChars > 0 ? (prev.correctChars / 5) / minutes : 0;
@@ -414,7 +434,7 @@ export function App() {
     }, 50);
 
     return () => window.clearInterval(intervalId);
-  }, [effectivePhase, isPaused, activeBoss]);
+  }, [effectivePhase, isPaused, activeBoss, currentDiff.drainMultiplier]);
 
   // Play Game Over sound once when transitioning to gameover
   useEffect(() => {
@@ -442,7 +462,7 @@ export function App() {
   const enterShop = useCallback(
     (wave: number, timeLeft: number, ownedJokerIds: string[]) => {
       playWaveClear();
-      const reward = 10 + wave * 2 + Math.floor(timeLeft / 10);
+      const reward = 10 + wave * 2 + Math.floor(timeLeft / 10) + currentDiff.bonusWPerWave;
       setRunStats((prev) => ({
         ...prev,
         wCoins: prev.wCoins + reward,
@@ -451,7 +471,7 @@ export function App() {
       setShopItems(generateShopInventory(ownedJokerIds, MAX_JOKERS));
       setPhase('shop');
     },
-    [],
+    [currentDiff.bonusWPerWave],
   );
 
   const handleBuyShopItem = useCallback(
@@ -474,7 +494,7 @@ export function App() {
           if (item.upgrade.kind === 'chips') nextBaseChips += item.upgrade.value;
           if (item.upgrade.kind === 'mult') nextBaseMult += item.upgrade.value;
           if (item.upgrade.kind === 'time') {
-            nextTimeLeft = Math.min(MAX_TIME_CAP, prev.timeLeft + item.upgrade.value);
+            nextTimeLeft = Math.min(currentDiff.maxTimeCap, prev.timeLeft + item.upgrade.value);
           }
         }
 
@@ -502,7 +522,7 @@ export function App() {
 
       setShopItems((prev) => prev.map((i) => (i.uid === uid ? { ...i, sold: true } : i)));
     },
-    [phase, shopItems, runStats.wCoins, ownedJokers.length, ownedHelpers.length],
+    [phase, shopItems, runStats.wCoins, ownedJokers.length, ownedHelpers.length, currentDiff.maxTimeCap],
   );
 
   const handleSellJoker = useCallback(
@@ -542,11 +562,14 @@ export function App() {
     playCardPick();
 
     const nextWave = runStats.wave + 1;
-    const nextBoss = getBossForWave(nextWave);
-    const nextTarget = computeWaveTarget(nextWave, nextBoss);
+    const nextBoss = getBossForWave(nextWave, currentDiff.bossIntervalWaves);
+    const nextTarget = computeWaveTarget(nextWave, nextBoss, currentDiff);
 
     setRunStats((prev) => {
-      const nextTimeLeft = Math.min(MAX_TIME_CAP, prev.timeLeft + WAVE_CLEAR_TIME_BONUS);
+      const nextTimeLeft = Math.min(
+        currentDiff.maxTimeCap,
+        prev.timeLeft + currentDiff.waveClearTimeBonus,
+      );
       const nextMaxTime = Math.max(prev.maxTime, nextTimeLeft);
       return {
         ...prev,
@@ -574,7 +597,7 @@ export function App() {
     isFirstWordOfWaveRef.current = true;
     setIsPaused(true);
     setPhase('playing');
-  }, [phase, runStats.wave, currentWordIndex]);
+  }, [phase, runStats.wave, currentWordIndex, currentDiff]);
 
   const handleTogglePause = useCallback(() => {
     if (effectivePhase !== 'playing') return;
@@ -601,7 +624,7 @@ export function App() {
         spawnPopup('2.5× Armed!', 'mult');
       } else if (helper.kind === 'time-surge') {
         setRunStats((prev) => {
-          const nextTime = Math.min(MAX_TIME_CAP, prev.timeLeft + 12);
+          const nextTime = Math.min(currentDiff.maxTimeCap, prev.timeLeft + 12);
           return { ...prev, timeLeft: nextTime, maxTime: Math.max(prev.maxTime, nextTime) };
         });
         spawnPopup('+12s Time', 'time');
@@ -620,6 +643,16 @@ export function App() {
           runStats.timeLeft,
           ownedJokers.map((j) => j.id),
         );
+      } else if (helper.kind === 'tiny-words') {
+        setWordQueue((prev) => [
+          ...prev.slice(0, currentWordIndex + 1),
+          ...generateShortWordQueue(5),
+          ...prev.slice(currentWordIndex + 6),
+        ]);
+        spawnPopup('5 Tiny Words!', 'chips');
+      } else if (helper.kind === 'gold-rush') {
+        setGoldRushRemaining(5);
+        spawnPopup('Gold Rush (5)!', 'score');
       }
     },
     [
@@ -630,6 +663,8 @@ export function App() {
       runStats.wave,
       runStats.timeLeft,
       ownedJokers,
+      currentWordIndex,
+      currentDiff.maxTimeCap,
     ],
   );
 
@@ -638,7 +673,7 @@ export function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      if (effectivePhase === 'menu' || showTutorial) return;
+      if (effectivePhase === 'menu' || showTutorial || showDifficultyModal) return;
 
       if (effectivePhase === 'shop') {
         if (e.key === 'Enter') {
@@ -760,10 +795,18 @@ export function App() {
           wordDurationMs,
           bossModifierId: activeBoss?.id ?? null,
           doubleWordMultiplier: isScoreSurgeActive ? 2.5 : 1,
+          wCoins: runStats.wCoins,
+          timeLeft: runStats.timeLeft,
         });
 
         if (isScoreSurgeActive) {
           setIsScoreSurgeActive(false);
+        }
+
+        const goldRushBonusW = goldRushRemaining > 0 ? 1 : 0;
+        if (goldRushRemaining > 0) {
+          setGoldRushRemaining((prev) => Math.max(0, prev - 1));
+          spawnPopup('+1 W', 'score');
         }
 
         setLastBreakdown(breakdown);
@@ -778,13 +821,14 @@ export function App() {
         const nextWaveProgress = runStats.waveProgress + breakdown.totalPoints;
         const clearedWave = nextWaveProgress >= runStats.waveTarget;
 
-        const totalBonusTime = WORD_COMPLETE_TIME_BONUS + breakdown.bonusTime;
+        const totalBonusTime = currentDiff.wordTimeBonus + breakdown.bonusTime;
 
         setRunStats((prev) => {
-          const nextTimeLeft = Math.min(MAX_TIME_CAP, prev.timeLeft + totalBonusTime);
+          const nextTimeLeft = Math.min(currentDiff.maxTimeCap, prev.timeLeft + totalBonusTime);
           return {
             ...prev,
             score: prev.score + breakdown.totalPoints,
+            wCoins: prev.wCoins + goldRushBonusW,
             waveProgress: prev.waveProgress + breakdown.totalPoints,
             timeLeft: nextTimeLeft,
             maxTime: Math.max(prev.maxTime, nextTimeLeft),
@@ -831,6 +875,7 @@ export function App() {
         setTypedText((prev) => prev + char);
 
         const hasGlassCannon = ownedJokers.some((j) => j.id === 'glass-cannon');
+        const hasGlassKeyboard = ownedJokers.some((j) => j.id === 'glass-keyboard');
         const hasSafetyNet = ownedJokers.some((j) => j.id === 'safety-net');
 
         if (!isCorrect) {
@@ -840,9 +885,16 @@ export function App() {
           if (hasGlassCannon) {
             spawnPopup('-1.5s', 'error');
             triggerJokersBounce(['glass-cannon']);
-          } else if (hasSafetyNet && !runStats.safetyNetUsed) {
+          }
+          if (hasGlassKeyboard) {
+            spawnPopup('-2 W', 'error');
+            triggerJokersBounce(['glass-keyboard']);
+          }
+          if (!hasGlassCannon && !hasGlassKeyboard && hasSafetyNet && !runStats.safetyNetUsed) {
             spawnPopup('Shielded!', 'time');
             triggerJokersBounce(['safety-net']);
+          } else if (currentDiff.mistakeTimePenalty > 0 && !hasGlassCannon) {
+            spawnPopup(`-${currentDiff.mistakeTimePenalty}s`, 'error');
           }
         }
 
@@ -855,16 +907,24 @@ export function App() {
           let nextStreak = prev.streak;
           let nextSafetyNetUsed = prev.safetyNetUsed;
           let nextTimeLeft = prev.timeLeft;
+          let nextWCoins = prev.wCoins;
 
           if (!isCorrect) {
-            if (hasSafetyNet && !prev.safetyNetUsed) {
+            const shieldedBySafetyNet = hasSafetyNet && !prev.safetyNetUsed;
+            if (shieldedBySafetyNet) {
               nextSafetyNetUsed = true;
             } else {
               nextStreak = 0;
+              if (currentDiff.mistakeTimePenalty > 0) {
+                nextTimeLeft = Math.max(0, nextTimeLeft - currentDiff.mistakeTimePenalty);
+              }
             }
 
             if (hasGlassCannon) {
-              nextTimeLeft = Math.max(0, prev.timeLeft - 1.5);
+              nextTimeLeft = Math.max(0, nextTimeLeft - 1.5);
+            }
+            if (hasGlassKeyboard) {
+              nextWCoins = Math.max(0, prev.wCoins - 2);
             }
           }
 
@@ -881,6 +941,7 @@ export function App() {
             streak: nextStreak,
             safetyNetUsed: nextSafetyNetUsed,
             timeLeft: nextTimeLeft,
+            wCoins: nextWCoins,
             wpm,
             rawWpm,
           };
@@ -893,7 +954,9 @@ export function App() {
   }, [
     effectivePhase,
     showTutorial,
+    showDifficultyModal,
     isPaused,
+    currentDiff,
     wordQueue,
     currentWordIndex,
     typedText,
@@ -906,9 +969,11 @@ export function App() {
     runStats.waveProgress,
     runStats.waveTarget,
     runStats.timeLeft,
+    runStats.wCoins,
     runStats.safetyNetUsed,
     activeBoss,
     isScoreSurgeActive,
+    goldRushRemaining,
     enterShop,
     handleContinueFromShop,
     handleTogglePause,
@@ -1022,7 +1087,7 @@ export function App() {
       {effectivePhase === 'menu' ? (
         <MainMenu
           savedStats={savedPreview?.runStats ?? null}
-          onNewGame={handleRestart}
+          onNewGame={() => setShowDifficultyModal(true)}
           onContinue={handleContinueGame}
           onOpenTutorial={() => setShowTutorial(true)}
         />
@@ -1051,6 +1116,7 @@ export function App() {
             maxHelpers={MAX_HELPERS}
             onUseHelper={handleUseHelper}
             isScoreSurgeActive={isScoreSurgeActive}
+            goldRushRemaining={goldRushRemaining}
             disabled={effectivePhase !== 'playing'}
             expanded={cardsExpanded}
           />
@@ -1088,7 +1154,17 @@ export function App() {
       {showTutorial && (
         <TutorialModal
           onClose={() => setShowTutorial(false)}
-          onStartNewGame={handleRestart}
+          onStartNewGame={() => {
+            setShowTutorial(false);
+            setShowDifficultyModal(true);
+          }}
+        />
+      )}
+
+      {showDifficultyModal && (
+        <DifficultyModal
+          onSelect={startNewRun}
+          onClose={() => setShowDifficultyModal(false)}
         />
       )}
 

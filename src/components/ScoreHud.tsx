@@ -50,6 +50,17 @@ export function ScoreHud({ stats, activeBoss, lastBreakdown }: ScoreHudProps) {
               <span className="rounded-md bg-[#e2b714]/15 px-2 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-[#e2b714]">
                 Wave {stats.wave}
               </span>
+              <span
+                className={`rounded px-1.5 py-0.5 font-mono-type text-[10px] font-bold uppercase ${
+                  stats.difficulty === 'hard'
+                    ? 'bg-[#ff4c40]/20 text-[#ff4c40]'
+                    : stats.difficulty === 'easy'
+                    ? 'bg-[#34d399]/20 text-[#34d399]'
+                    : 'bg-[#009dff]/20 text-[#009dff]'
+                }`}
+              >
+                {stats.difficulty}
+              </span>
               <span className="rounded-md border border-[#e2b714]/40 bg-[#e2b714]/10 px-2 py-0.5 font-mono-type text-xs font-bold text-[#e2b714]">
                 {stats.wCoins} W
               </span>

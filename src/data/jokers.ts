@@ -51,6 +51,22 @@ export const HELPERS: readonly HelperDef[] = [
     kind: 'wave-skip',
     cost: 12,
   },
+  {
+    id: 'tiny-words',
+    name: 'Tiny Words',
+    description: 'Single-use: Replaces the next 5 words with short 3–4 letter words.',
+    icon: '🪄',
+    kind: 'tiny-words',
+    cost: 5,
+  },
+  {
+    id: 'gold-rush',
+    name: 'Gold Rush',
+    description: 'Single-use: Your next 5 completed words each grant +1 W coin.',
+    icon: '🪙',
+    kind: 'gold-rush',
+    cost: 6,
+  },
 ];
 
 export function getJokerCost(rarity: JokerRarity): number {
@@ -184,6 +200,46 @@ export const JOKERS: readonly JokerDef[] = [
     icon: '🗝️',
     triggerOn: 'word',
   },
+  {
+    id: 'discount-card',
+    name: 'Discount Card',
+    description: 'All items in the Shop cost 2 W less (minimum 1 W).',
+    rarity: 'common',
+    icon: '🏷️',
+    triggerOn: 'passive',
+  },
+  {
+    id: 'twin-flames',
+    name: 'Twin Flames',
+    description: 'x1.5 Mult if the word has consecutive double letters (e.g. book, letter).',
+    rarity: 'uncommon',
+    icon: '♊',
+    triggerOn: 'word',
+  },
+  {
+    id: 'greedy-typist',
+    name: 'Greedy Typist',
+    description: '+1 Chips for every 1 W coin you currently hold.',
+    rarity: 'uncommon',
+    icon: '🐷',
+    triggerOn: 'word',
+  },
+  {
+    id: 'adrenaline',
+    name: 'Adrenaline',
+    description: 'x2 Mult whenever your remaining time is under 10 seconds.',
+    rarity: 'uncommon',
+    icon: '💉',
+    triggerOn: 'word',
+  },
+  {
+    id: 'glass-keyboard',
+    name: 'Glass Keyboard',
+    description: 'x2.5 Mult on every word, but each mistake costs 2 W coins.',
+    rarity: 'rare',
+    icon: '🪟',
+    triggerOn: 'word',
+  },
 ];
 
 export const UPGRADES: readonly UpgradeDef[] = [
@@ -302,6 +358,9 @@ let shopItemSeq = 0;
  */
 export function generateShopInventory(ownedJokerIds: string[], maxJokers: number): ShopItem[] {
   const ownedSet = new Set(ownedJokerIds);
+  const hasDiscount = ownedSet.has('discount-card');
+  const applyDiscount = (cost: number) => (hasDiscount ? Math.max(1, cost - 2) : cost);
+
   const availableJokers = JOKERS.filter((j) => !ownedSet.has(j.id));
   const items: ShopItem[] = [];
 
@@ -327,7 +386,7 @@ export function generateShopInventory(ownedJokerIds: string[], maxJokers: number
         uid: `shop-${shopItemSeq}`,
         type: 'joker',
         joker: pick,
-        cost: getJokerCost(pick.rarity),
+        cost: applyDiscount(getJokerCost(pick.rarity)),
         sold: false,
       });
     }
@@ -342,7 +401,7 @@ export function generateShopInventory(ownedJokerIds: string[], maxJokers: number
       uid: `shop-${shopItemSeq}`,
       type: 'upgrade',
       upgrade: up,
-      cost: getUpgradeCost(up.kind),
+      cost: applyDiscount(getUpgradeCost(up.kind)),
       sold: false,
     });
   }
@@ -356,7 +415,7 @@ export function generateShopInventory(ownedJokerIds: string[], maxJokers: number
       uid: `shop-${shopItemSeq}`,
       type: 'helper',
       helper,
-      cost: helper.cost,
+      cost: applyDiscount(helper.cost),
       sold: false,
     });
   }
@@ -377,6 +436,8 @@ export interface EvaluateWordParams {
   wordDurationMs?: number;
   bossModifierId?: string | null;
   doubleWordMultiplier?: number;
+  wCoins?: number;
+  timeLeft?: number;
 }
 
 const VOWELS = new Set(['a', 'e', 'i', 'o', 'u']);
@@ -400,6 +461,8 @@ export function evaluateWordScore(params: EvaluateWordParams): WordScoreBreakdow
     wordDurationMs,
     bossModifierId,
     doubleWordMultiplier = 1,
+    wCoins = 0,
+    timeLeft = 99,
   } = params;
 
   const owned = new Set(ownedJokerIds);
@@ -518,6 +581,30 @@ export function evaluateWordScore(params: EvaluateWordParams): WordScoreBreakdow
       multFactor *= 1.25;
       triggeredJokerIds.push('golden-key');
     }
+  }
+
+  // Twin Flames
+  if (owned.has('twin-flames') && /([a-z])\1/.test(lowerWord)) {
+    multFactor *= 1.5;
+    triggeredJokerIds.push('twin-flames');
+  }
+
+  // Greedy Typist
+  if (owned.has('greedy-typist') && wCoins > 0) {
+    addedChips += wCoins;
+    triggeredJokerIds.push('greedy-typist');
+  }
+
+  // Adrenaline
+  if (owned.has('adrenaline') && timeLeft < 10) {
+    multFactor *= 2;
+    triggeredJokerIds.push('adrenaline');
+  }
+
+  // Glass Keyboard
+  if (owned.has('glass-keyboard')) {
+    multFactor *= 2.5;
+    triggeredJokerIds.push('glass-keyboard');
   }
 
   if (doubleWordMultiplier > 1) {

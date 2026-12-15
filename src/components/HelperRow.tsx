@@ -6,6 +6,7 @@ interface HelperRowProps {
   maxHelpers?: number;
   onUseHelper: (slotIndex: number) => void;
   isScoreSurgeActive?: boolean;
+  goldRushRemaining?: number;
   disabled?: boolean;
   expanded?: boolean;
 }
@@ -15,6 +16,7 @@ export function HelperRow({
   maxHelpers = 3,
   onUseHelper,
   isScoreSurgeActive = false,
+  goldRushRemaining = 0,
   disabled = false,
   expanded = true,
 }: HelperRowProps) {
@@ -27,6 +29,11 @@ export function HelperRow({
         {isScoreSurgeActive && (
           <span className="animate-pulse rounded-md border border-[#e2b714]/60 bg-[#e2b714]/15 px-2 py-0.5 font-mono-type text-[11px] font-bold text-[#e2b714]">
             ⚡ 2.5× Next Word!
+          </span>
+        )}
+        {goldRushRemaining > 0 && (
+          <span className="animate-pulse rounded-md border border-[#34d399]/60 bg-[#34d399]/15 px-2 py-0.5 font-mono-type text-[11px] font-bold text-[#34d399]">
+            🪙 Gold Rush ({goldRushRemaining})
           </span>
         )}
         <span className="font-display font-medium uppercase tracking-wider text-[#646669]">
