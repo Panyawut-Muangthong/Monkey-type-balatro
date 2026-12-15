@@ -41,6 +41,43 @@ const MAX_TIME_CAP = 55;
 const WAVE_CLEAR_TIME_BONUS = 5;
 const WORD_COMPLETE_TIME_BONUS = 0.35;
 const WAVE_1_TARGET = 400;
+const SAVE_KEY = 'typolatro_save_v1';
+
+interface SavedGameState {
+  phase: GamePhase;
+  wordQueue: string[];
+  currentWordIndex: number;
+  typedText: string;
+  runStats: RunStats;
+  ownedJokers: JokerDef[];
+  ownedHelpers: HelperDef[];
+  shopItems: ShopItem[];
+  isScoreSurgeActive: boolean;
+  activeBoss: BossModifier | null;
+  activePlayMs: number;
+  muted: boolean;
+  bgmEnabled: boolean;
+  crtEnabled: boolean;
+}
+
+function loadSavedState(): SavedGameState | null {
+  try {
+    const raw = window.localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedGameState>;
+    if (
+      !parsed ||
+      !parsed.runStats ||
+      !Array.isArray(parsed.wordQueue) ||
+      parsed.wordQueue.length === 0
+    ) {
+      return null;
+    }
+    return parsed as SavedGameState;
+  } catch {
+    return null;
+  }
+}
 
 function createInitialStats(): RunStats {
   return {
@@ -79,23 +116,42 @@ function computeWaveTarget(wave: number, boss: BossModifier | null): number {
 }
 
 export function App() {
-  const [phase, setPhase] = useState<GamePhase>('idle');
-  const [wordQueue, setWordQueue] = useState<string[]>(() => generateWordQueue(45, false));
-  const [currentWordIndex, setCurrentWordIndex] = useState(0);
-  const [typedText, setTypedText] = useState('');
-  const [runStats, setRunStats] = useState<RunStats>(createInitialStats);
-  const [ownedJokers, setOwnedJokers] = useState<JokerDef[]>([]);
-  const [ownedHelpers, setOwnedHelpers] = useState<HelperDef[]>([]);
-  const [shopItems, setShopItems] = useState<ShopItem[]>([]);
-  const [isScoreSurgeActive, setIsScoreSurgeActive] = useState(false);
-  const [activeBoss, setActiveBoss] = useState<BossModifier | null>(null);
+  const [initialSave] = useState<SavedGameState | null>(() => loadSavedState());
+
+  const [phase, setPhase] = useState<GamePhase>(() => initialSave?.phase ?? 'idle');
+  const [isResumePaused, setIsResumePaused] = useState<boolean>(
+    () => initialSave?.phase === 'playing' && (initialSave.runStats?.timeLeft ?? 0) > 0,
+  );
+  const [wordQueue, setWordQueue] = useState<string[]>(() =>
+    initialSave?.wordQueue?.length ? initialSave.wordQueue : generateWordQueue(45, false),
+  );
+  const [currentWordIndex, setCurrentWordIndex] = useState<number>(
+    () => initialSave?.currentWordIndex ?? 0,
+  );
+  const [typedText, setTypedText] = useState<string>(() => initialSave?.typedText ?? '');
+  const [runStats, setRunStats] = useState<RunStats>(
+    () => initialSave?.runStats ?? createInitialStats(),
+  );
+  const [ownedJokers, setOwnedJokers] = useState<JokerDef[]>(
+    () => initialSave?.ownedJokers ?? [],
+  );
+  const [ownedHelpers, setOwnedHelpers] = useState<HelperDef[]>(
+    () => initialSave?.ownedHelpers ?? [],
+  );
+  const [shopItems, setShopItems] = useState<ShopItem[]>(() => initialSave?.shopItems ?? []);
+  const [isScoreSurgeActive, setIsScoreSurgeActive] = useState<boolean>(
+    () => initialSave?.isScoreSurgeActive ?? false,
+  );
+  const [activeBoss, setActiveBoss] = useState<BossModifier | null>(
+    () => initialSave?.activeBoss ?? null,
+  );
   const [triggeredJokerIds, setTriggeredJokerIds] = useState<string[]>([]);
   const [floatingPopups, setFloatingPopups] = useState<FloatingPopup[]>([]);
   const [lastBreakdown, setLastBreakdown] = useState<WordScoreBreakdown | null>(null);
   const [hasErrorShake, setHasErrorShake] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [bgmEnabled, setBgmEnabled] = useState(true);
-  const [crtEnabled, setCrtEnabled] = useState(true);
+  const [muted, setMuted] = useState<boolean>(() => initialSave?.muted ?? false);
+  const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => initialSave?.bgmEnabled ?? true);
+  const [crtEnabled, setCrtEnabled] = useState<boolean>(() => initialSave?.crtEnabled ?? true);
 
   // Refs for timing and per-word state without stale closures
   const bgRef = useRef<ReactiveBackgroundHandle | null>(null);
@@ -103,7 +159,7 @@ export function App() {
   const wordHadMistakeRef = useRef(false);
   const previousWordRef = useRef<string | undefined>(undefined);
   const isFirstWordOfWaveRef = useRef(true);
-  const activePlayMsRef = useRef(0);
+  const activePlayMsRef = useRef(initialSave?.activePlayMs ?? 0);
   const popupCounterRef = useRef(0);
   const triggerTimeoutRef = useRef<number | null>(null);
   const shakeTimeoutRef = useRef<number | null>(null);
@@ -172,7 +228,13 @@ export function App() {
 
   const handleRestart = useCallback(() => {
     bgmEngine.stop();
+    try {
+      window.localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setPhase('idle');
+    setIsResumePaused(false);
     setWordQueue(generateWordQueue(45, false));
     setCurrentWordIndex(0);
     setTypedText('');
@@ -194,9 +256,95 @@ export function App() {
     gameOverPlayedRef.current = false;
   }, []);
 
+  // Sync initial mute preferences on mount
+  useEffect(() => {
+    setSoundMuted(muted);
+    bgmEngine.setMuted(muted || !bgmEnabled);
+  }, [muted, bgmEnabled]);
+
+  // Keep latest snapshot in a ref for beforeunload & periodic saves
+  const latestSaveRef = useRef<SavedGameState | null>(null);
+  useEffect(() => {
+    latestSaveRef.current = {
+      phase: effectivePhase,
+      wordQueue,
+      currentWordIndex,
+      typedText,
+      runStats,
+      ownedJokers,
+      ownedHelpers,
+      shopItems,
+      isScoreSurgeActive,
+      activeBoss,
+      activePlayMs: activePlayMsRef.current,
+      muted,
+      bgmEnabled,
+      crtEnabled,
+    };
+  }, [
+    effectivePhase,
+    isResumePaused,
+    wordQueue,
+    currentWordIndex,
+    typedText,
+    runStats,
+    ownedJokers,
+    ownedHelpers,
+    shopItems,
+    isScoreSurgeActive,
+    activeBoss,
+    muted,
+    bgmEnabled,
+    crtEnabled,
+  ]);
+
+  // Persist discrete state transitions & preferences immediately
+  useEffect(() => {
+    if (!latestSaveRef.current) return;
+    try {
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify(latestSaveRef.current));
+    } catch {
+      // Ignore quota/storage errors
+    }
+  }, [
+    effectivePhase,
+    currentWordIndex,
+    runStats.wave,
+    runStats.wCoins,
+    runStats.wordsCompleted,
+    ownedJokers,
+    ownedHelpers,
+    shopItems,
+    isScoreSurgeActive,
+    activeBoss,
+    muted,
+    bgmEnabled,
+    crtEnabled,
+  ]);
+
+  // Save exact timeLeft on page reload/close and every 1s during active play
+  useEffect(() => {
+    const flushSave = () => {
+      if (!latestSaveRef.current) return;
+      try {
+        window.localStorage.setItem(SAVE_KEY, JSON.stringify(latestSaveRef.current));
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    window.addEventListener('beforeunload', flushSave);
+    const id = effectivePhase === 'playing' ? window.setInterval(flushSave, 1000) : null;
+
+    return () => {
+      window.removeEventListener('beforeunload', flushSave);
+      if (id !== null) window.clearInterval(id);
+    };
+  }, [effectivePhase]);
+
   // Smooth 50ms timer loop using performance.now() delta
   useEffect(() => {
-    if (effectivePhase !== 'playing') return;
+    if (effectivePhase !== 'playing' || isResumePaused) return;
 
     let lastTick = performance.now();
     const intervalId = window.setInterval(() => {
@@ -225,7 +373,7 @@ export function App() {
     }, 50);
 
     return () => window.clearInterval(intervalId);
-  }, [effectivePhase, activeBoss]);
+  }, [effectivePhase, isResumePaused, activeBoss]);
 
   // Play Game Over sound once when transitioning to gameover
   useEffect(() => {
@@ -486,6 +634,11 @@ export function App() {
       }
 
       // 'playing' phase
+      if (isResumePaused) {
+        setIsResumePaused(false);
+        bgmEngine.start();
+      }
+
       if (e.key === '1' || e.key === '2' || e.key === '3') {
         e.preventDefault();
         handleUseHelper(Number(e.key) - 1);
@@ -668,6 +821,7 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     effectivePhase,
+    isResumePaused,
     wordQueue,
     currentWordIndex,
     typedText,
@@ -778,6 +932,12 @@ export function App() {
         />
 
         <ScoreHud stats={runStats} activeBoss={activeBoss} lastBreakdown={lastBreakdown} />
+
+        {isResumePaused && effectivePhase === 'playing' && (
+          <div className="mx-auto rounded-full border border-[#e2b714]/50 bg-[#e2b714]/15 px-4 py-1 font-mono-type text-xs font-bold text-[#e2b714] animate-pulse">
+            ⏸ Session restored — type any key to resume timer
+          </div>
+        )}
 
         <TypingArena
           wordQueue={wordQueue}
