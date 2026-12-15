@@ -1,0 +1,397 @@
+import type {
+  BossModifier,
+  DraftOption,
+  JokerDef,
+  UpgradeDef,
+  WordScoreBreakdown,
+} from '../types/game';
+
+export const JOKERS: readonly JokerDef[] = [
+  {
+    id: 'vowel-hunter',
+    name: 'Vowel Hunter',
+    description: '+3 Chips for every vowel (A, E, I, O, U) in the word.',
+    rarity: 'common',
+    icon: '🔤',
+    triggerOn: 'word',
+  },
+  {
+    id: 'consonant-crusher',
+    name: 'Consonant Crusher',
+    description: '+2 Chips for every consonant in the word.',
+    rarity: 'common',
+    icon: '🪨',
+    triggerOn: 'word',
+  },
+  {
+    id: 'first-strike',
+    name: 'First Strike',
+    description: '+12 Chips on the first word of each wave.',
+    rarity: 'common',
+    icon: '⚡',
+    triggerOn: 'word',
+  },
+  {
+    id: 'momentum',
+    name: 'Momentum',
+    description: '+1 Base Mult for every 5 words in your current streak (max +6).',
+    rarity: 'common',
+    icon: '🔥',
+    triggerOn: 'word',
+  },
+  {
+    id: 'longshot',
+    name: 'Longshot',
+    description: 'x1.5 Mult on words with 7 or more letters.',
+    rarity: 'uncommon',
+    icon: '🎯',
+    triggerOn: 'word',
+  },
+  {
+    id: 'perfectionist',
+    name: 'Perfectionist',
+    description: '+15 Chips and +1 Mult when a word is typed with zero mistakes.',
+    rarity: 'uncommon',
+    icon: '✨',
+    triggerOn: 'word',
+  },
+  {
+    id: 'safety-net',
+    name: 'Safety Net',
+    description: 'Once per wave, your first mistake does not break your streak.',
+    rarity: 'uncommon',
+    icon: '🛡️',
+    triggerOn: 'mistake',
+  },
+  {
+    id: 'time-keeper',
+    name: 'Time Keeper',
+    description: '+0.6s bonus time on every mistake-free word.',
+    rarity: 'uncommon',
+    icon: '⏳',
+    triggerOn: 'word',
+  },
+  {
+    id: 'echo',
+    name: 'Echo',
+    description: '+15 Chips if this word starts with the last letter of the previous word.',
+    rarity: 'uncommon',
+    icon: '🪞',
+    triggerOn: 'word',
+  },
+  {
+    id: 'quick-draw',
+    name: 'Quick Draw',
+    description: '+10 Chips and +0.4s if you complete a word in under 1.2s.',
+    rarity: 'uncommon',
+    icon: '🤠',
+    triggerOn: 'keystroke',
+  },
+  {
+    id: 'speed-demon',
+    name: 'Speed Demon',
+    description: 'x1.5 Mult whenever your current speed is 70 WPM or higher.',
+    rarity: 'rare',
+    icon: '😈',
+    triggerOn: 'word',
+  },
+  {
+    id: 'double-down',
+    name: 'Double Down',
+    description: '+30 Chips on every 5th word in your streak.',
+    rarity: 'rare',
+    icon: '🎲',
+    triggerOn: 'word',
+  },
+  {
+    id: 'glass-cannon',
+    name: 'Glass Cannon',
+    description: 'x2 Mult on every word, but each mistake costs 1.5s of timer.',
+    rarity: 'rare',
+    icon: '💎',
+    triggerOn: 'passive',
+  },
+  {
+    id: 'golden-key',
+    name: 'Golden Key',
+    description: '+25 Chips and x1.25 Mult if the word contains J, K, Q, X, or Z.',
+    rarity: 'rare',
+    icon: '🗝️',
+    triggerOn: 'word',
+  },
+];
+
+export const UPGRADES: readonly UpgradeDef[] = [
+  {
+    id: 'upgrade-chips',
+    name: 'Chip Forge',
+    description: 'Permanently gain +10 Base Chips for the rest of the run.',
+    icon: '🔵',
+    kind: 'chips',
+    value: 10,
+  },
+  {
+    id: 'upgrade-mult',
+    name: 'Mult Catalyst',
+    description: 'Permanently gain +2 Base Mult for the rest of the run.',
+    icon: '🔴',
+    kind: 'mult',
+    value: 2,
+  },
+  {
+    id: 'upgrade-time',
+    name: 'Time Surge',
+    description: 'Immediately add +12s to your remaining run timer.',
+    icon: '⏱️',
+    kind: 'time',
+    value: 12,
+  },
+];
+
+export const BOSS_MODIFIERS: readonly BossModifier[] = [
+  {
+    id: 'the-blindfold',
+    name: 'The Blindfold',
+    description: 'Upcoming words in the queue are hidden until they become active.',
+    icon: '🕶️',
+  },
+  {
+    id: 'the-taxman',
+    name: 'The Taxman',
+    description: 'Wave score target is +30% higher, but you gain +1 Base Mult for this wave.',
+    icon: '💼',
+  },
+  {
+    id: 'the-marathon',
+    name: 'The Marathon',
+    description: 'Longer 6–10 letter words appear much more frequently.',
+    icon: '🏔️',
+  },
+  {
+    id: 'the-rush',
+    name: 'The Rush',
+    description: 'The timer drains 25% faster during this boss wave.',
+    icon: '⚡',
+  },
+];
+
+function shuffleArray<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Generates 3 draft choices for the between-wave shop.
+ * Offers up to 2 unowned Jokers (weighted by rarity) plus Upgrades,
+ * or fills with Upgrades when at `maxJokers` or all Jokers are owned.
+ */
+export function getDraftChoices(ownedJokerIds: string[], maxJokers: number): DraftOption[] {
+  const ownedSet = new Set(ownedJokerIds);
+  const availableJokers = JOKERS.filter((j) => !ownedSet.has(j.id));
+  const hasJokerSlot = ownedJokerIds.length < maxJokers;
+
+  const choices: DraftOption[] = [];
+
+  if (hasJokerSlot && availableJokers.length > 0) {
+    // Weighted pool: common 3x, uncommon 2x, rare 1x
+    const weighted: JokerDef[] = [];
+    for (const joker of availableJokers) {
+      const weight = joker.rarity === 'common' ? 3 : joker.rarity === 'uncommon' ? 2 : 1;
+      for (let w = 0; w < weight; w++) {
+        weighted.push(joker);
+      }
+    }
+
+    const pickedIds = new Set<string>();
+    const targetJokerCount = Math.min(2, availableJokers.length);
+
+    let guard = 0;
+    while (pickedIds.size < targetJokerCount && guard < 50) {
+      guard++;
+      const pick = weighted[Math.floor(Math.random() * weighted.length)];
+      if (!pickedIds.has(pick.id)) {
+        pickedIds.add(pick.id);
+        choices.push({ type: 'joker', joker: pick });
+      }
+    }
+  }
+
+  const shuffledUpgrades = shuffleArray(UPGRADES);
+  for (const upgrade of shuffledUpgrades) {
+    if (choices.length >= 3) break;
+    choices.push({ type: 'upgrade', upgrade });
+  }
+
+  return choices.slice(0, 3);
+}
+
+export interface EvaluateWordParams {
+  word: string;
+  ownedJokerIds: string[];
+  baseChips: number;
+  baseMult: number;
+  streak: number;
+  wpm: number;
+  wordHadMistake: boolean;
+  isFirstWordOfWave: boolean;
+  previousWord?: string;
+  wordDurationMs?: number;
+  bossModifierId?: string | null;
+}
+
+const VOWELS = new Set(['a', 'e', 'i', 'o', 'u']);
+const RARE_LETTERS = new Set(['j', 'k', 'q', 'x', 'z']);
+
+/**
+ * Evaluates a completed word using Balatro-style Chips x Mult scoring.
+ * `totalPoints = Math.round((baseChips + addedChips) * (effectiveBaseMult * multFactor))`
+ */
+export function evaluateWordScore(params: EvaluateWordParams): WordScoreBreakdown {
+  const {
+    word,
+    ownedJokerIds,
+    baseChips,
+    baseMult,
+    streak,
+    wpm,
+    wordHadMistake,
+    isFirstWordOfWave,
+    previousWord,
+    wordDurationMs,
+    bossModifierId,
+  } = params;
+
+  const owned = new Set(ownedJokerIds);
+  const lowerWord = word.toLowerCase();
+  const triggeredJokerIds: string[] = [];
+
+  // Each letter in the word contributes +5 base word chips
+  let addedChips = lowerWord.length * 5;
+  let effectiveBaseMult = baseMult + (bossModifierId === 'the-taxman' ? 1 : 0);
+  let multFactor = 1;
+  let bonusTime = 0;
+
+  // Vowel Hunter
+  if (owned.has('vowel-hunter')) {
+    let vowelCount = 0;
+    for (const ch of lowerWord) {
+      if (VOWELS.has(ch)) vowelCount++;
+    }
+    if (vowelCount > 0) {
+      addedChips += vowelCount * 3;
+      triggeredJokerIds.push('vowel-hunter');
+    }
+  }
+
+  // Consonant Crusher
+  if (owned.has('consonant-crusher')) {
+    let consonantCount = 0;
+    for (const ch of lowerWord) {
+      if (ch >= 'a' && ch <= 'z' && !VOWELS.has(ch)) consonantCount++;
+    }
+    if (consonantCount > 0) {
+      addedChips += consonantCount * 2;
+      triggeredJokerIds.push('consonant-crusher');
+    }
+  }
+
+  // First Strike
+  if (owned.has('first-strike') && isFirstWordOfWave) {
+    addedChips += 12;
+    triggeredJokerIds.push('first-strike');
+  }
+
+  // Momentum
+  if (owned.has('momentum') && streak >= 5) {
+    const momentumMult = Math.min(6, Math.floor(streak / 5));
+    if (momentumMult > 0) {
+      effectiveBaseMult += momentumMult;
+      triggeredJokerIds.push('momentum');
+    }
+  }
+
+  // Longshot
+  if (owned.has('longshot') && lowerWord.length >= 7) {
+    multFactor *= 1.5;
+    triggeredJokerIds.push('longshot');
+  }
+
+  // Perfectionist
+  if (owned.has('perfectionist') && !wordHadMistake) {
+    addedChips += 15;
+    effectiveBaseMult += 1;
+    triggeredJokerIds.push('perfectionist');
+  }
+
+  // Time Keeper
+  if (owned.has('time-keeper') && !wordHadMistake) {
+    bonusTime += 0.6;
+    triggeredJokerIds.push('time-keeper');
+  }
+
+  // Echo
+  if (owned.has('echo') && previousWord && previousWord.length > 0 && lowerWord.length > 0) {
+    const lastChar = previousWord[previousWord.length - 1].toLowerCase();
+    if (lowerWord[0] === lastChar) {
+      addedChips += 15;
+      triggeredJokerIds.push('echo');
+    }
+  }
+
+  // Quick Draw
+  if (owned.has('quick-draw') && wordDurationMs !== undefined && wordDurationMs > 0 && wordDurationMs < 1200) {
+    addedChips += 10;
+    bonusTime += 0.4;
+    triggeredJokerIds.push('quick-draw');
+  }
+
+  // Speed Demon
+  if (owned.has('speed-demon') && wpm >= 70) {
+    multFactor *= 1.5;
+    triggeredJokerIds.push('speed-demon');
+  }
+
+  // Double Down
+  if (owned.has('double-down') && streak > 0 && streak % 5 === 0) {
+    addedChips += 30;
+    triggeredJokerIds.push('double-down');
+  }
+
+  // Glass Cannon
+  if (owned.has('glass-cannon')) {
+    multFactor *= 2;
+    triggeredJokerIds.push('glass-cannon');
+  }
+
+  // Golden Key
+  if (owned.has('golden-key')) {
+    let hasRare = false;
+    for (const ch of lowerWord) {
+      if (RARE_LETTERS.has(ch)) {
+        hasRare = true;
+        break;
+      }
+    }
+    if (hasRare) {
+      addedChips += 25;
+      multFactor *= 1.25;
+      triggeredJokerIds.push('golden-key');
+    }
+  }
+
+  const totalPoints = Math.round((baseChips + addedChips) * (effectiveBaseMult * multFactor));
+
+  return {
+    baseChips,
+    addedChips,
+    baseMult: effectiveBaseMult,
+    multFactor: Number(multFactor.toFixed(2)),
+    totalPoints,
+    triggeredJokerIds,
+    bonusTime: Number(bonusTime.toFixed(2)),
+  };
+}
