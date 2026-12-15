@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DraftModal } from './components/DraftModal';
 import { GameOverModal } from './components/GameOverModal';
 import { JokerRow } from './components/JokerRow';
+import { ReactiveBackground, type ReactiveBackgroundHandle } from './components/ReactiveBackground';
 import { ScoreHud } from './components/ScoreHud';
 import { TypingArena } from './components/TypingArena';
 import { BOSS_MODIFIERS, evaluateWordScore, getDraftChoices } from './data/jokers';
@@ -15,6 +16,7 @@ import type {
   RunStats,
   WordScoreBreakdown,
 } from './types/game';
+import { bgmEngine } from './utils/bgm';
 import {
   playCardPick,
   playGameOver,
@@ -78,9 +80,11 @@ export function App() {
   const [lastBreakdown, setLastBreakdown] = useState<WordScoreBreakdown | null>(null);
   const [hasErrorShake, setHasErrorShake] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [bgmEnabled, setBgmEnabled] = useState(true);
   const [crtEnabled, setCrtEnabled] = useState(true);
 
   // Refs for timing and per-word state without stale closures
+  const bgRef = useRef<ReactiveBackgroundHandle | null>(null);
   const wordStartTimeRef = useRef<number | null>(null);
   const wordHadMistakeRef = useRef(false);
   const previousWordRef = useRef<string | undefined>(undefined);
@@ -93,6 +97,12 @@ export function App() {
 
   const effectivePhase: GamePhase =
     phase === 'playing' && runStats.timeLeft <= 0 ? 'gameover' : phase;
+
+  // Tension 0..1 ramps up sharply when timeLeft drops below 12s
+  const tension =
+    effectivePhase === 'playing'
+      ? Math.min(1, Math.max(0, (12 - runStats.timeLeft) / 10.5))
+      : 0;
 
   const spawnPopup = useCallback((text: string, color: FloatingPopup['color']) => {
     popupCounterRef.current += 1;
@@ -133,11 +143,21 @@ export function App() {
     setMuted((prev) => {
       const next = !prev;
       setSoundMuted(next);
+      bgmEngine.setMuted(next || !bgmEnabled);
       return next;
     });
-  }, []);
+  }, [bgmEnabled]);
+
+  const handleToggleBgm = useCallback(() => {
+    setBgmEnabled((prev) => {
+      const next = !prev;
+      bgmEngine.setMuted(muted || !next);
+      return next;
+    });
+  }, [muted]);
 
   const handleRestart = useCallback(() => {
+    bgmEngine.stop();
     setPhase('idle');
     setWordQueue(generateWordQueue(45, false));
     setCurrentWordIndex(0);
@@ -194,9 +214,24 @@ export function App() {
   useEffect(() => {
     if (effectivePhase === 'gameover' && !gameOverPlayedRef.current) {
       gameOverPlayedRef.current = true;
+      bgmEngine.stop();
       playGameOver();
     }
   }, [effectivePhase]);
+
+  // Keep dynamic EDM BGM synced with game phase, tension, streak & boss
+  useEffect(() => {
+    if (effectivePhase === 'playing') {
+      bgmEngine.setPaused(false);
+      bgmEngine.updateState({
+        tension,
+        streak: runStats.streak,
+        isBoss: activeBoss !== null,
+      });
+    } else if (effectivePhase === 'draft') {
+      bgmEngine.setPaused(true);
+    }
+  }, [effectivePhase, tension, runStats.streak, activeBoss]);
 
   const handleSelectDraft = useCallback(
     (index: number) => {
@@ -285,6 +320,7 @@ export function App() {
         if (e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
           e.preventDefault();
           setPhase('playing');
+          bgmEngine.start();
           wordStartTimeRef.current = performance.now();
           wordHadMistakeRef.current = false;
           const char = e.key.toLowerCase();
@@ -292,6 +328,7 @@ export function App() {
           const isCorrect = targetWord[0] === char;
 
           playKeyClick(isCorrect);
+          bgRef.current?.spawnChar(char, isCorrect);
           setTypedText(char);
 
           if (!isCorrect) {
@@ -425,6 +462,7 @@ export function App() {
         const isCorrect = nextPos < targetWord.length && targetWord[nextPos] === char;
 
         playKeyClick(isCorrect);
+        bgRef.current?.spawnChar(char, isCorrect);
         setTypedText((prev) => prev + char);
 
         const hasGlassCannon = ownedJokers.some((j) => j.id === 'glass-cannon');
@@ -508,11 +546,18 @@ export function App() {
   ]);
 
   return (
-    <div className="relative min-h-screen bg-[#1e2022] text-[#d1d0c5] flex flex-col">
+    <div className="relative min-h-screen bg-[#1e2022] text-[#d1d0c5] flex flex-col overflow-hidden">
+      <ReactiveBackground
+        ref={bgRef}
+        tension={tension}
+        streak={runStats.streak}
+        isBoss={activeBoss !== null}
+        isPlaying={effectivePhase === 'playing'}
+      />
       {crtEnabled && <div className="crt-overlay" aria-hidden="true" />}
 
       {/* Top Bar */}
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
+      <header className="relative z-10 mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e2b714]/40 bg-[#e2b714]/15 font-mono-type text-lg font-bold text-[#e2b714] shadow-[0_0_15px_rgba(226,183,20,0.2)]">
             T
@@ -542,6 +587,18 @@ export function App() {
 
           <button
             type="button"
+            onClick={handleToggleBgm}
+            className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
+              !bgmEnabled || muted
+                ? 'border-[#323437] bg-[#25272a] text-[#646669] hover:border-[#646669]'
+                : 'border-[#e2b714]/50 bg-[#e2b714]/10 text-[#e2b714]'
+            }`}
+          >
+            {bgmEnabled && !muted ? '🎵 BGM On' : '🎵 BGM Off'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setCrtEnabled((prev) => !prev)}
             className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
               crtEnabled
@@ -563,7 +620,7 @@ export function App() {
       </header>
 
       {/* Main Play Area */}
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-5 px-4 pb-10 sm:px-6">
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-5 px-4 pb-10 sm:px-6">
         <JokerRow jokers={ownedJokers} maxJokers={MAX_JOKERS} triggeredJokerIds={triggeredJokerIds} />
 
         <ScoreHud stats={runStats} activeBoss={activeBoss} lastBreakdown={lastBreakdown} />
