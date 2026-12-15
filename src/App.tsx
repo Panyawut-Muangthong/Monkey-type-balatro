@@ -119,7 +119,7 @@ export function App() {
   const [initialSave] = useState<SavedGameState | null>(() => loadSavedState());
 
   const [phase, setPhase] = useState<GamePhase>(() => initialSave?.phase ?? 'idle');
-  const [isResumePaused, setIsResumePaused] = useState<boolean>(
+  const [isPaused, setIsPaused] = useState<boolean>(
     () => initialSave?.phase === 'playing' && (initialSave.runStats?.timeLeft ?? 0) > 0,
   );
   const [wordQueue, setWordQueue] = useState<string[]>(() =>
@@ -152,6 +152,7 @@ export function App() {
   const [muted, setMuted] = useState<boolean>(() => initialSave?.muted ?? false);
   const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => initialSave?.bgmEnabled ?? true);
   const [crtEnabled, setCrtEnabled] = useState<boolean>(() => initialSave?.crtEnabled ?? true);
+  const [cardsExpanded, setCardsExpanded] = useState<boolean>(true);
 
   // Refs for timing and per-word state without stale closures
   const bgRef = useRef<ReactiveBackgroundHandle | null>(null);
@@ -234,7 +235,7 @@ export function App() {
       // Ignore storage errors
     }
     setPhase('idle');
-    setIsResumePaused(false);
+    setIsPaused(false);
     setWordQueue(generateWordQueue(45, false));
     setCurrentWordIndex(0);
     setTypedText('');
@@ -283,7 +284,7 @@ export function App() {
     };
   }, [
     effectivePhase,
-    isResumePaused,
+    isPaused,
     wordQueue,
     currentWordIndex,
     typedText,
@@ -344,7 +345,7 @@ export function App() {
 
   // Smooth 50ms timer loop using performance.now() delta
   useEffect(() => {
-    if (effectivePhase !== 'playing' || isResumePaused) return;
+    if (effectivePhase !== 'playing' || isPaused) return;
 
     let lastTick = performance.now();
     const intervalId = window.setInterval(() => {
@@ -373,7 +374,7 @@ export function App() {
     }, 50);
 
     return () => window.clearInterval(intervalId);
-  }, [effectivePhase, isResumePaused, activeBoss]);
+  }, [effectivePhase, isPaused, activeBoss]);
 
   // Play Game Over sound once when transitioning to gameover
   useEffect(() => {
@@ -384,19 +385,19 @@ export function App() {
     }
   }, [effectivePhase]);
 
-  // Keep dynamic EDM BGM synced with game phase, tension, streak & boss
+  // Keep dynamic EDM BGM synced with game phase, pause state, tension, streak & boss
   useEffect(() => {
-    if (effectivePhase === 'playing') {
+    if (effectivePhase === 'playing' && !isPaused) {
       bgmEngine.setPaused(false);
       bgmEngine.updateState({
         tension,
         streak: runStats.streak,
         isBoss: activeBoss !== null,
       });
-    } else if (effectivePhase === 'shop') {
+    } else if (effectivePhase === 'shop' || isPaused) {
       bgmEngine.setPaused(true);
     }
-  }, [effectivePhase, tension, runStats.streak, activeBoss]);
+  }, [effectivePhase, isPaused, tension, runStats.streak, activeBoss]);
 
   const enterShop = useCallback(
     (wave: number, timeLeft: number, ownedJokerIds: string[]) => {
@@ -531,8 +532,20 @@ export function App() {
     wordStartTimeRef.current = null;
     wordHadMistakeRef.current = false;
     isFirstWordOfWaveRef.current = true;
+    setIsPaused(true);
     setPhase('playing');
   }, [phase, runStats.wave, currentWordIndex]);
+
+  const handleTogglePause = useCallback(() => {
+    if (effectivePhase !== 'playing') return;
+    setIsPaused((prev) => {
+      const next = !prev;
+      if (!next && !bgmEngine.getBeatMetrics().isPlaying) {
+        bgmEngine.start();
+      }
+      return next;
+    });
+  }, [effectivePhase]);
 
   const handleUseHelper = useCallback(
     (slotIndex: number) => {
@@ -634,9 +647,25 @@ export function App() {
       }
 
       // 'playing' phase
-      if (isResumePaused) {
-        setIsResumePaused(false);
-        bgmEngine.start();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleTogglePause();
+        return;
+      }
+
+      const isGameplayKey =
+        e.key === '1' ||
+        e.key === '2' ||
+        e.key === '3' ||
+        e.key === 'Backspace' ||
+        e.key === ' ' ||
+        (e.key.length === 1 && /^[a-zA-Z]$/.test(e.key));
+
+      if (isPaused && isGameplayKey) {
+        setIsPaused(false);
+        if (!bgmEngine.getBeatMetrics().isPlaying) {
+          bgmEngine.start();
+        }
       }
 
       if (e.key === '1' || e.key === '2' || e.key === '3') {
@@ -821,7 +850,7 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     effectivePhase,
-    isResumePaused,
+    isPaused,
     wordQueue,
     currentWordIndex,
     typedText,
@@ -839,6 +868,7 @@ export function App() {
     isScoreSurgeActive,
     enterShop,
     handleContinueFromShop,
+    handleTogglePause,
     handleUseHelper,
     spawnPopup,
     triggerJokersBounce,
@@ -909,6 +939,20 @@ export function App() {
             CRT {crtEnabled ? 'On' : 'Off'}
           </button>
 
+          {effectivePhase === 'playing' && (
+            <button
+              type="button"
+              onClick={handleTogglePause}
+              className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
+                isPaused
+                  ? 'border-[#e2b714] bg-[#e2b714]/20 text-[#e2b714]'
+                  : 'border-[#323437] bg-[#25272a] text-[#d1d0c5] hover:border-[#e2b714]/60 hover:text-[#e2b714]'
+              }`}
+            >
+              {isPaused ? '▶ Resume [Esc]' : '⏸ Pause [Esc]'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleRestart}
@@ -921,21 +965,48 @@ export function App() {
 
       {/* Main Play Area */}
       <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-4 px-4 pb-10 sm:px-6">
-        <JokerRow jokers={ownedJokers} maxJokers={MAX_JOKERS} triggeredJokerIds={triggeredJokerIds} />
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => setCardsExpanded((prev) => !prev)}
+            className="cursor-pointer rounded-full border border-[#323437] bg-[#25272a]/80 px-3 py-1 font-mono-type text-[11px] font-medium text-[#d1d0c5]/80 transition-colors hover:border-[#e2b714]/50 hover:text-[#e2b714]"
+          >
+            {cardsExpanded ? '⤡ Compact Cards' : '⤢ Expand Card Art'}
+          </button>
+        </div>
 
-        <HelperRow
-          helpers={ownedHelpers}
-          maxHelpers={MAX_HELPERS}
-          onUseHelper={handleUseHelper}
-          isScoreSurgeActive={isScoreSurgeActive}
-          disabled={effectivePhase !== 'playing'}
-        />
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <JokerRow
+            jokers={ownedJokers}
+            maxJokers={MAX_JOKERS}
+            triggeredJokerIds={triggeredJokerIds}
+            expanded={cardsExpanded}
+          />
+
+          <HelperRow
+            helpers={ownedHelpers}
+            maxHelpers={MAX_HELPERS}
+            onUseHelper={handleUseHelper}
+            isScoreSurgeActive={isScoreSurgeActive}
+            disabled={effectivePhase !== 'playing'}
+            expanded={cardsExpanded}
+          />
+        </div>
 
         <ScoreHud stats={runStats} activeBoss={activeBoss} lastBreakdown={lastBreakdown} />
 
-        {isResumePaused && effectivePhase === 'playing' && (
-          <div className="mx-auto rounded-full border border-[#e2b714]/50 bg-[#e2b714]/15 px-4 py-1 font-mono-type text-xs font-bold text-[#e2b714] animate-pulse">
-            ⏸ Session restored — type any key to resume timer
+        {isPaused && effectivePhase === 'playing' && (
+          <div className="mx-auto flex items-center gap-3 rounded-full border border-[#e2b714]/50 bg-[#e2b714]/15 px-4 py-1.5 font-mono-type text-xs font-bold text-[#e2b714]">
+            <span className="animate-pulse">
+              ⏸ PAUSED — Press [Esc] or start typing to resume
+            </span>
+            <button
+              type="button"
+              onClick={handleTogglePause}
+              className="cursor-pointer rounded-full bg-[#e2b714] px-2.5 py-0.5 text-[11px] font-bold text-[#1e2022] transition-colors hover:bg-[#f0c735]"
+            >
+              ▶ Resume
+            </button>
           </div>
         )}
 

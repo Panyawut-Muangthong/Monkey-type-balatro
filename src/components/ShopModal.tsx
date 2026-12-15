@@ -1,5 +1,13 @@
+import { useRef, useState } from 'react';
 import { getJokerSellValue } from '../data/jokers';
 import type { HelperDef, JokerDef, JokerRarity, ShopItem } from '../types/game';
+import { CardArt } from './CardArt';
+
+interface ShopCoinPopup {
+  id: number;
+  text: string;
+  kind: 'buy' | 'sell';
+}
 
 interface ShopModalProps {
   wave: number;
@@ -50,9 +58,60 @@ export function ShopModal({
   onReroll,
   onContinue,
 }: ShopModalProps) {
+  const [flashKind, setFlashKind] = useState<'buy' | 'sell' | null>(null);
+  const [coinPopups, setCoinPopups] = useState<ShopCoinPopup[]>([]);
+  const flashTimeoutRef = useRef<number | null>(null);
+  const popupSeqRef = useRef(0);
+
+  const triggerTransactionFx = (amountText: string, kind: 'buy' | 'sell') => {
+    setFlashKind(kind);
+    if (flashTimeoutRef.current !== null) {
+      window.clearTimeout(flashTimeoutRef.current);
+    }
+    flashTimeoutRef.current = window.setTimeout(() => {
+      setFlashKind(null);
+      flashTimeoutRef.current = null;
+    }, 280);
+
+    popupSeqRef.current += 1;
+    const id = popupSeqRef.current;
+    setCoinPopups((prev) => [...prev.slice(-4), { id, text: amountText, kind }]);
+    window.setTimeout(() => {
+      setCoinPopups((prev) => prev.filter((p) => p.id !== id));
+    }, 850);
+  };
+
+  const handleBuy = (item: ShopItem) => {
+    triggerTransactionFx(`-${item.cost} W`, 'buy');
+    onBuyItem(item.uid);
+  };
+
+  const handleSell = (joker: JokerDef) => {
+    const sellValue = getJokerSellValue(joker.rarity);
+    triggerTransactionFx(`+${sellValue} W`, 'sell');
+    onSellJoker(joker.id);
+  };
+
+  const handleReroll = () => {
+    triggerTransactionFx(`-${rerollCost} W`, 'buy');
+    onReroll();
+  };
+
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm overflow-y-auto">
-      <div className="animate-modal-in my-auto w-full max-w-4xl rounded-2xl border border-[#323437] bg-[#1e2022] p-5 shadow-2xl sm:p-6">
+      {/* Subtle Screen Flash on Buy (Red) / Sell (Green) */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 z-50 transition-opacity duration-300 ${
+          flashKind === 'buy'
+            ? 'bg-[#ff4c40]/20 opacity-100'
+            : flashKind === 'sell'
+            ? 'bg-[#34d399]/20 opacity-100'
+            : 'opacity-0'
+        }`}
+      />
+
+      <div className="animate-modal-in relative my-auto w-full max-w-4xl rounded-2xl border border-[#323437] bg-[#1e2022] p-5 shadow-2xl sm:p-6">
         {/* Shop Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#323437] pb-4">
           <div>
@@ -70,13 +129,26 @@ export function ShopModal({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="rounded-xl border border-[#e2b714]/50 bg-[#e2b714]/15 px-4 py-2 font-mono-type text-base font-bold text-[#e2b714] shadow-[0_0_15px_rgba(226,183,20,0.18)]">
+            <div className="relative rounded-xl border border-[#e2b714]/50 bg-[#e2b714]/15 px-4 py-2 font-mono-type text-base font-bold text-[#e2b714] shadow-[0_0_15px_rgba(226,183,20,0.18)]">
               💰 {wCoins} W
+              {/* Floating +/- W popups */}
+              <div className="pointer-events-none absolute inset-x-0 -top-2 flex justify-center">
+                {coinPopups.map((p) => (
+                  <span
+                    key={p.id}
+                    className={`animate-float-up absolute whitespace-nowrap font-mono-type text-lg font-extrabold drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] ${
+                      p.kind === 'buy' ? 'text-[#ff4c40]' : 'text-[#34d399]'
+                    }`}
+                  >
+                    {p.text}
+                  </span>
+                ))}
+              </div>
             </div>
 
             <button
               type="button"
-              onClick={onReroll}
+              onClick={handleReroll}
               disabled={wCoins < rerollCost}
               className="cursor-pointer rounded-xl border border-[#009dff]/60 bg-[#009dff]/15 px-3.5 py-2 font-mono-type text-xs font-bold text-[#009dff] transition-all hover:bg-[#009dff]/25 disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -101,13 +173,19 @@ export function ShopModal({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {items.map((item) => {
               const canAfford = wCoins >= item.cost;
               const jokersFull = item.type === 'joker' && ownedJokers.length >= maxJokers;
               const helpersFull = item.type === 'helper' && ownedHelpers.length >= maxHelpers;
               const disabled = item.sold || !canAfford || jokersFull || helpersFull;
 
+              const cardId =
+                item.type === 'joker'
+                  ? item.joker.id
+                  : item.type === 'upgrade'
+                  ? item.upgrade.id
+                  : item.helper.id;
               const title =
                 item.type === 'joker'
                   ? item.joker.name
@@ -133,12 +211,12 @@ export function ShopModal({
                   : item.type === 'helper'
                   ? {
                       border: 'border-[#34d399]/60 hover:border-[#34d399]',
-                      tag: 'bg-[#34d399]/15 text-[#34d399]',
+                      tag: 'bg-[#34d399]/20 text-[#34d399]',
                       glow: 'hover:shadow-[0_0_20px_rgba(52,211,153,0.22)]',
                     }
                   : {
                       border: 'border-[#009dff]/60 hover:border-[#009dff]',
-                      tag: 'bg-[#009dff]/15 text-[#009dff]',
+                      tag: 'bg-[#009dff]/20 text-[#009dff]',
                       glow: 'hover:shadow-[0_0_20px_rgba(0,157,255,0.22)]',
                     };
 
@@ -146,7 +224,7 @@ export function ShopModal({
                 item.type === 'joker'
                   ? item.joker.rarity
                   : item.type === 'helper'
-                  ? 'Helper (1x)'
+                  ? 'Helper 1x'
                   : 'Upgrade';
 
               return (
@@ -154,23 +232,39 @@ export function ShopModal({
                   key={item.uid}
                   type="button"
                   disabled={disabled}
-                  onClick={() => onBuyItem(item.uid)}
-                  className={`group relative flex flex-col items-center rounded-xl border-2 bg-[#25272a] p-4 text-center transition-all duration-150 ${
+                  onClick={() => handleBuy(item)}
+                  title={`${title}: ${description}`}
+                  className={`group relative flex flex-col rounded-xl border-2 bg-[#25272a] p-2.5 text-left transition-all duration-150 ${
                     item.sold
                       ? 'border-[#323437] opacity-40 cursor-default'
                       : disabled
                       ? 'border-[#323437] opacity-55 cursor-not-allowed'
-                      : `cursor-pointer hover:-translate-y-1 active:scale-[0.98] ${style.border} ${style.glow}`
+                      : `cursor-pointer hover:-translate-y-1.5 active:scale-[0.98] ${style.border} ${style.glow}`
                   }`}
                 >
-                  <div className="flex w-full items-center justify-between gap-1">
+                  {/* Large Trading Card Artwork Frame */}
+                  <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-[#323437] bg-[#18191b]">
+                    <CardArt
+                      id={cardId}
+                      name={title}
+                      fallbackIcon={icon}
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                      fallbackClassName="flex h-full w-full items-center justify-center text-5xl transition-transform duration-200 group-hover:scale-105"
+                    />
                     <span
-                      className={`rounded px-1.5 py-0.5 font-mono-type text-[10px] font-bold uppercase tracking-wider ${style.tag}`}
+                      className={`absolute left-1.5 top-1.5 rounded px-1.5 py-0.5 font-mono-type text-[9px] font-bold uppercase tracking-wider backdrop-blur-sm bg-black/70 ${style.tag}`}
                     >
                       {tagLabel}
                     </span>
+                  </div>
+
+                  {/* Card Footer: Name + Price */}
+                  <div className="mt-2.5 flex w-full items-center justify-between gap-1.5">
+                    <h3 className="truncate font-display text-sm font-bold text-[#d1d0c5] group-hover:text-[#e2b714]">
+                      {title}
+                    </h3>
                     <span
-                      className={`rounded-md px-2 py-0.5 font-mono-type text-xs font-bold ${
+                      className={`shrink-0 rounded-md px-2 py-0.5 font-mono-type text-xs font-bold ${
                         item.sold
                           ? 'bg-[#323437] text-[#646669]'
                           : canAfford
@@ -182,19 +276,12 @@ export function ShopModal({
                     </span>
                   </div>
 
-                  <div className="my-3 text-4xl transition-transform duration-150 group-hover:scale-110">
-                    {icon}
-                  </div>
-
-                  <h3 className="font-display text-sm font-bold text-[#d1d0c5] group-hover:text-[#e2b714]">
-                    {title}
-                  </h3>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#d1d0c5]/80">
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#d1d0c5]/75">
                     {description}
                   </p>
 
                   {!item.sold && (jokersFull || helpersFull) && (
-                    <span className="mt-2 font-mono-type text-[10px] font-bold text-[#ca4754]">
+                    <span className="mt-1.5 font-mono-type text-[10px] font-bold text-[#ca4754]">
                       {jokersFull ? 'Joker slots full (sell one below)' : 'Helper slots full (3/3)'}
                     </span>
                   )}
@@ -228,13 +315,19 @@ export function ShopModal({
                       title={joker.description}
                       className="flex flex-col items-center justify-between rounded-xl border border-[#323437] bg-[#25272a] p-2 text-center"
                     >
-                      <span className="text-xl leading-none">{joker.icon}</span>
+                      <CardArt
+                        id={joker.id}
+                        name={joker.name}
+                        fallbackIcon={joker.icon}
+                        className="h-8 w-8 rounded-md border border-[#323437]/80 object-cover"
+                        fallbackClassName="text-xl leading-none"
+                      />
                       <span className="mt-1 line-clamp-1 font-display text-[11px] font-bold text-[#d1d0c5]">
                         {joker.name}
                       </span>
                       <button
                         type="button"
-                        onClick={() => onSellJoker(joker.id)}
+                        onClick={() => handleSell(joker)}
                         className="mt-1.5 w-full cursor-pointer rounded-md border border-[#e2b714]/40 bg-[#e2b714]/15 py-0.5 font-mono-type text-[10px] font-bold text-[#e2b714] transition-colors hover:bg-[#e2b714]/30"
                       >
                         Sell +{sellValue}W
@@ -272,7 +365,13 @@ export function ShopModal({
                     title={h.description}
                     className="flex h-9 items-center gap-2 rounded-lg border border-[#34d399]/40 bg-[#25272a] px-2.5 text-xs"
                   >
-                    <span>{h.icon}</span>
+                    <CardArt
+                      id={h.id}
+                      name={h.name}
+                      fallbackIcon={h.icon}
+                      className="h-6 w-6 shrink-0 rounded border border-[#323437]/80 object-cover"
+                      fallbackClassName="text-sm leading-none"
+                    />
                     <span className="truncate font-display font-bold text-[#d1d0c5]">{h.name}</span>
                   </div>
                 );

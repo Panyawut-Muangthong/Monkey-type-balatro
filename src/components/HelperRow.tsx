@@ -1,4 +1,5 @@
 import type { HelperDef } from '../types/game';
+import { CardArt } from './CardArt';
 
 interface HelperRowProps {
   helpers: HelperDef[];
@@ -6,6 +7,7 @@ interface HelperRowProps {
   onUseHelper: (slotIndex: number) => void;
   isScoreSurgeActive?: boolean;
   disabled?: boolean;
+  expanded?: boolean;
 }
 
 export function HelperRow({
@@ -14,67 +16,93 @@ export function HelperRow({
   onUseHelper,
   isScoreSurgeActive = false,
   disabled = false,
+  expanded = true,
 }: HelperRowProps) {
-  const slots = Array.from({ length: maxHelpers }, (_, idx) => helpers[idx] ?? null);
+  const cardSizeClass = expanded ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-12 w-12';
+  const shelfMinHeight = expanded ? 'min-h-[7rem]' : 'min-h-[3.25rem]';
 
   return (
-    <div className="w-full">
-      <div className="mb-1.5 flex items-center justify-between text-xs">
-        <span className="font-display font-medium uppercase tracking-wider text-[#646669]">
-          Helpers ({helpers.length}/{maxHelpers}) • Press [1-3] or click to use
-        </span>
+    <div className="flex flex-col md:items-end">
+      <div className="mb-2 flex items-center gap-2 text-xs">
         {isScoreSurgeActive && (
           <span className="animate-pulse rounded-md border border-[#e2b714]/60 bg-[#e2b714]/15 px-2 py-0.5 font-mono-type text-[11px] font-bold text-[#e2b714]">
-            ⚡ 2.5× Next Word Armed!
+            ⚡ 2.5× Next Word!
           </span>
         )}
+        <span className="font-display font-medium uppercase tracking-wider text-[#646669]">
+          Helpers ({helpers.length}/{maxHelpers})
+        </span>
+        <div className="flex items-center gap-1" aria-hidden="true">
+          {Array.from({ length: maxHelpers }, (_, idx) => (
+            <span
+              key={idx}
+              className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                idx < helpers.length ? 'bg-[#34d399]' : 'bg-[#323437]'
+              }`}
+            />
+          ))}
+        </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5">
-        {slots.map((helper, idx) => {
-          if (!helper) {
-            return (
-              <div
-                key={`helper-empty-${idx}`}
-                className="flex h-14 items-center justify-center rounded-xl border border-dashed border-[#323437] bg-[#1e2022]/50 text-xs text-[#646669]/60"
+      <div className={`flex flex-wrap items-center gap-3 transition-all duration-200 md:justify-end ${shelfMinHeight}`}>
+        {helpers.length === 0 ? (
+          <span className="font-mono-type text-xs text-[#646669]/60">
+            Single-use items appear here
+          </span>
+        ) : (
+          helpers.map((helper, idx) => (
+            <div key={`${helper.id}-${idx}`} className="group relative">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onUseHelper(idx)}
+                className={`relative ${cardSizeClass} cursor-pointer overflow-hidden rounded-xl border-2 border-[#34d399]/70 bg-[#18191b] shadow-lg transition-all duration-200 ease-out hover:border-[#34d399] hover:shadow-[0_8px_24px_rgba(52,211,153,0.35)] group-hover:-translate-y-2 group-hover:scale-110 group-hover:rotate-2 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50`}
               >
-                <span className="font-mono-type text-[11px]">[{idx + 1}] EMPTY</span>
-              </div>
-            );
-          }
+                <CardArt
+                  id={helper.id}
+                  name={helper.name}
+                  fallbackIcon={helper.icon}
+                  className="h-full w-full object-cover"
+                  fallbackClassName="flex h-full w-full items-center justify-center text-3xl"
+                />
+                <span className="absolute left-1.5 top-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono-type text-[10px] font-bold text-[#34d399] backdrop-blur-sm">
+                  {idx + 1}
+                </span>
+              </button>
 
-          return (
-            <button
-              key={`${helper.id}-${idx}`}
-              type="button"
-              disabled={disabled}
-              onClick={() => onUseHelper(idx)}
-              title={`${helper.name}: ${helper.description}`}
-              className="group relative flex h-14 cursor-pointer items-center gap-2.5 rounded-xl border border-[#34d399]/50 bg-[#25272a] px-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#34d399] hover:bg-[#2c2e31] hover:shadow-[0_0_16px_rgba(52,211,153,0.2)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <span className="rounded border border-[#323437] bg-[#1e2022] px-1.5 py-0.5 font-mono-type text-[10px] font-bold text-[#34d399]">
-                {idx + 1}
-              </span>
-              <span className="text-xl leading-none" aria-hidden="true">
-                {helper.icon}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-display text-xs font-bold text-[#d1d0c5] group-hover:text-[#34d399]">
-                  {helper.name}
+              {/* Special Hover Inspection Popover */}
+              <div className="pointer-events-none absolute right-0 top-full z-40 mt-3 w-64 scale-95 rounded-xl border border-[#323437] bg-[#18191b]/95 p-3 text-left opacity-0 shadow-2xl backdrop-blur-md transition-all duration-200 group-hover:scale-100 group-hover:opacity-100">
+                <div className="flex items-start gap-2.5">
+                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#323437] bg-[#25272a]">
+                    <CardArt
+                      id={helper.id}
+                      name={helper.name}
+                      fallbackIcon={helper.icon}
+                      className="h-full w-full object-cover"
+                      fallbackClassName="flex h-full w-full items-center justify-center text-2xl"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate font-display text-sm font-bold text-[#34d399]">
+                        {helper.name}
+                      </span>
+                      <span className="shrink-0 rounded bg-[#34d399]/20 px-1.5 py-0.5 font-mono-type text-[9px] font-bold uppercase text-[#34d399]">
+                        Key [{idx + 1}]
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-snug text-[#d1d0c5]/90">
+                      {helper.description}
+                    </p>
+                    <div className="mt-1.5 font-mono-type text-[10px] uppercase tracking-wider text-[#646669]">
+                      Click or press [{idx + 1}] to use
+                    </div>
+                  </div>
                 </div>
-                <div className="truncate text-[10px] text-[#646669]">Single-use</div>
               </div>
-
-              {/* Hover Tooltip */}
-              <div className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 hidden w-52 -translate-x-1/2 rounded-lg border border-[#323437] bg-[#18191b] p-2.5 text-left shadow-xl group-hover:block">
-                <div className="font-display text-xs font-bold text-[#34d399]">{helper.name}</div>
-                <p className="mt-1 text-[11px] leading-snug text-[#d1d0c5]/90">
-                  {helper.description}
-                </p>
-              </div>
-            </button>
-          );
-        })}
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

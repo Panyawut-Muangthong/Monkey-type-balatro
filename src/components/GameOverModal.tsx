@@ -1,4 +1,5 @@
 import type { JokerDef, RunStats } from '../types/game';
+import { CardArt } from './CardArt';
 
 interface GameOverModalProps {
   stats: RunStats;
@@ -73,7 +74,13 @@ export function GameOverModal({ stats, ownedJokers, onRestart }: GameOverModalPr
                   title={joker.description}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#323437] bg-[#25272a] px-2.5 py-1 text-xs text-[#d1d0c5]"
                 >
-                  <span>{joker.icon}</span>
+                  <CardArt
+                    id={joker.id}
+                    name={joker.name}
+                    fallbackIcon={joker.icon}
+                    className="h-5 w-5 rounded object-cover"
+                    fallbackClassName="text-xs leading-none"
+                  />
                   <span className="font-display font-medium">{joker.name}</span>
                 </div>
               ))}

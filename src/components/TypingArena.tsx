@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { BossModifier, FloatingPopup, GamePhase, PopupColor } from '../types/game';
 
 interface TypingArenaProps {
@@ -18,6 +19,8 @@ const POPUP_COLORS: Record<PopupColor, string> = {
   error: 'text-[#ca4754] drop-shadow-[0_2px_8px_rgba(202,71,84,0.45)]',
 };
 
+const FUTURE_WORDS_BUFFER = 36;
+
 export function TypingArena({
   wordQueue,
   currentWordIndex,
@@ -28,7 +31,22 @@ export function TypingArena({
   hasErrorShake = false,
 }: TypingArenaProps) {
   const isBlindfold = activeBoss?.id === 'the-blindfold';
-  const visibleWords = wordQueue.slice(currentWordIndex, currentWordIndex + 24);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const activeWordRef = useRef<HTMLSpanElement | null>(null);
+
+  // Keep windowStart at 0 so previously typed words never get removed and reflow lines
+  const visibleWords = wordQueue.slice(0, currentWordIndex + FUTURE_WORDS_BUFFER);
+
+  // Smoothly keep the active word on the middle line (Monkeytype-style line scrolling)
+  useEffect(() => {
+    const container = containerRef.current;
+    const activeEl = activeWordRef.current;
+    if (!container || !activeEl) return;
+
+    const lineHeight = activeEl.offsetHeight || 44;
+    const targetScrollTop = Math.max(0, activeEl.offsetTop - lineHeight * 1.25);
+    container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+  }, [currentWordIndex]);
 
   return (
     <div
@@ -62,27 +80,37 @@ export function TypingArena({
         ))}
       </div>
 
-      {/* Words Display */}
+      {/* Words Display (Monkeytype-style 3-line sliding viewport) */}
       <div
-        className="font-mono-type flex flex-wrap items-center gap-x-4 gap-y-3 text-2xl sm:text-3xl leading-relaxed tracking-wide select-none"
+        ref={containerRef}
+        className="font-mono-type relative flex max-h-[10.5rem] sm:max-h-[12rem] flex-wrap items-center gap-x-4 gap-y-3 overflow-hidden text-2xl sm:text-3xl leading-relaxed tracking-wide select-none"
         aria-label="Typing area"
       >
         {visibleWords.map((word, idx) => {
-          const isCurrent = idx === 0;
-          const extraChars = isCurrent && typedText.length > word.length ? typedText.slice(word.length) : '';
+          const globalIdx = idx;
+          const isCompleted = globalIdx < currentWordIndex;
+          const isCurrent = globalIdx === currentWordIndex;
+          const isUpcoming = globalIdx > currentWordIndex;
+          const extraChars =
+            isCurrent && typedText.length > word.length ? typedText.slice(word.length) : '';
 
           return (
             <span
-              key={`${currentWordIndex + idx}-${word}`}
-              className={`relative inline-flex items-center transition-all duration-150 ${
-                !isCurrent && isBlindfold ? 'opacity-20 blur-[4px]' : ''
-              } ${isCurrent ? 'rounded-md bg-[#323437]/45 px-1.5 py-0.5' : ''}`}
+              key={`${globalIdx}-${word}`}
+              ref={isCurrent ? activeWordRef : undefined}
+              className={`relative inline-flex items-center rounded-md px-1.5 py-0.5 transition-colors duration-150 ${
+                isUpcoming && isBlindfold ? 'opacity-20 blur-[4px]' : ''
+              } ${isCurrent ? 'bg-[#323437]/45' : ''}`}
             >
               {word.split('').map((char, charIdx) => {
                 let colorClass = 'text-[#646669]';
-                if (isCurrent && charIdx < typedText.length) {
+                if (isCompleted) {
+                  colorClass = 'text-[#d1d0c5]/75';
+                } else if (isCurrent && charIdx < typedText.length) {
                   colorClass =
-                    typedText[charIdx] === char ? 'text-[#d1d0c5]' : 'text-[#ca4754] underline decoration-[#ca4754]/70';
+                    typedText[charIdx] === char
+                      ? 'text-[#d1d0c5]'
+                      : 'text-[#ca4754] underline decoration-[#ca4754]/70';
                 }
 
                 const showCaretBefore = isCurrent && charIdx === typedText.length;
@@ -108,10 +136,10 @@ export function TypingArena({
                 </span>
               ))}
 
-              {/* Caret at end of word (when typedText.length >= word.length) */}
+              {/* Caret at end of word (absolute so word width never changes) */}
               {isCurrent && typedText.length >= word.length && (
                 <span
-                  className={`ml-[1px] inline-block h-[1.15em] w-[2.5px] rounded-full bg-[#e2b714] ${
+                  className={`absolute right-0.5 top-[12%] h-[76%] w-[2.5px] rounded-full bg-[#e2b714] ${
                     phase === 'idle' ? 'animate-caret' : ''
                   }`}
                 />
