@@ -1,3 +1,6 @@
+
+:: pages : https://panyawut-muangthong.github.io/Monkey-type-balatro/ ::
+
 # TYPOLATRO
 
 An **Endless Flow Typing Roguelike** web game combining the minimalist typing feel of **Monkeytype** with the `Chips × Mult` scoring, Jokers, and Boss modifiers of **Balatro**.
