@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DraftModal } from './components/DraftModal';
 import { GameOverModal } from './components/GameOverModal';
+import { HelperRow } from './components/HelperRow';
 import { JokerRow } from './components/JokerRow';
 import { ReactiveBackground, type ReactiveBackgroundHandle } from './components/ReactiveBackground';
 import { ScoreHud } from './components/ScoreHud';
+import { ShopModal } from './components/ShopModal';
 import { TypingArena } from './components/TypingArena';
-import { BOSS_MODIFIERS, evaluateWordScore, getDraftChoices } from './data/jokers';
+import {
+  BOSS_MODIFIERS,
+  evaluateWordScore,
+  generateShopInventory,
+  getJokerSellValue,
+} from './data/jokers';
 import { generateWordQueue } from './data/words';
 import type {
   BossModifier,
-  DraftOption,
   FloatingPopup,
   GamePhase,
+  HelperDef,
   JokerDef,
   RunStats,
+  ShopItem,
   WordScoreBreakdown,
 } from './types/game';
 import { bgmEngine } from './utils/bgm';
@@ -27,6 +34,8 @@ import {
 } from './utils/sound';
 
 const MAX_JOKERS = 5;
+const MAX_HELPERS = 3;
+const REROLL_COST = 4;
 const INITIAL_TIME = 40;
 const MAX_TIME_CAP = 55;
 const WAVE_CLEAR_TIME_BONUS = 5;
@@ -36,6 +45,8 @@ const WAVE_1_TARGET = 400;
 function createInitialStats(): RunStats {
   return {
     score: 0,
+    wCoins: 0,
+    lastWaveReward: 0,
     wave: 1,
     waveTarget: WAVE_1_TARGET,
     waveProgress: 0,
@@ -74,7 +85,9 @@ export function App() {
   const [typedText, setTypedText] = useState('');
   const [runStats, setRunStats] = useState<RunStats>(createInitialStats);
   const [ownedJokers, setOwnedJokers] = useState<JokerDef[]>([]);
-  const [draftOptions, setDraftOptions] = useState<DraftOption[]>([]);
+  const [ownedHelpers, setOwnedHelpers] = useState<HelperDef[]>([]);
+  const [shopItems, setShopItems] = useState<ShopItem[]>([]);
+  const [isScoreSurgeActive, setIsScoreSurgeActive] = useState(false);
   const [activeBoss, setActiveBoss] = useState<BossModifier | null>(null);
   const [triggeredJokerIds, setTriggeredJokerIds] = useState<string[]>([]);
   const [floatingPopups, setFloatingPopups] = useState<FloatingPopup[]>([]);
@@ -165,7 +178,9 @@ export function App() {
     setTypedText('');
     setRunStats(createInitialStats());
     setOwnedJokers([]);
-    setDraftOptions([]);
+    setOwnedHelpers([]);
+    setShopItems([]);
+    setIsScoreSurgeActive(false);
     setActiveBoss(null);
     setTriggeredJokerIds([]);
     setFloatingPopups([]);
@@ -230,79 +245,191 @@ export function App() {
         streak: runStats.streak,
         isBoss: activeBoss !== null,
       });
-    } else if (effectivePhase === 'draft') {
+    } else if (effectivePhase === 'shop') {
       bgmEngine.setPaused(true);
     }
   }, [effectivePhase, tension, runStats.streak, activeBoss]);
 
-  const handleSelectDraft = useCallback(
-    (index: number) => {
-      if (phase !== 'draft') return;
-      const option = draftOptions[index];
-      if (!option) return;
+  const enterShop = useCallback(
+    (wave: number, timeLeft: number, ownedJokerIds: string[]) => {
+      playWaveClear();
+      const reward = 10 + wave * 2 + Math.floor(timeLeft / 10);
+      setRunStats((prev) => ({
+        ...prev,
+        wCoins: prev.wCoins + reward,
+        lastWaveReward: reward,
+      }));
+      setShopItems(generateShopInventory(ownedJokerIds, MAX_JOKERS));
+      setPhase('shop');
+    },
+    [],
+  );
+
+  const handleBuyShopItem = useCallback(
+    (uid: string) => {
+      if (phase !== 'shop') return;
+      const item = shopItems.find((i) => i.uid === uid);
+      if (!item || item.sold || runStats.wCoins < item.cost) return;
+
+      if (item.type === 'joker' && ownedJokers.length >= MAX_JOKERS) return;
+      if (item.type === 'helper' && ownedHelpers.length >= MAX_HELPERS) return;
 
       playCardPick();
-
-      if (option.type === 'joker') {
-        setOwnedJokers((prev) => {
-          if (prev.length >= MAX_JOKERS || prev.some((j) => j.id === option.joker.id)) {
-            return prev;
-          }
-          return [...prev, option.joker];
-        });
-      }
-
-      const nextWave = runStats.wave + 1;
-      const nextBoss = getBossForWave(nextWave);
-      const nextTarget = computeWaveTarget(nextWave, nextBoss);
 
       setRunStats((prev) => {
         let nextBaseChips = prev.baseChips;
         let nextBaseMult = prev.baseMult;
-        let bonusUpgradeTime = 0;
+        let nextTimeLeft = prev.timeLeft;
 
-        if (option.type === 'upgrade') {
-          if (option.upgrade.kind === 'chips') nextBaseChips += option.upgrade.value;
-          if (option.upgrade.kind === 'mult') nextBaseMult += option.upgrade.value;
-          if (option.upgrade.kind === 'time') bonusUpgradeTime += option.upgrade.value;
+        if (item.type === 'upgrade') {
+          if (item.upgrade.kind === 'chips') nextBaseChips += item.upgrade.value;
+          if (item.upgrade.kind === 'mult') nextBaseMult += item.upgrade.value;
+          if (item.upgrade.kind === 'time') {
+            nextTimeLeft = Math.min(MAX_TIME_CAP, prev.timeLeft + item.upgrade.value);
+          }
         }
-
-        const nextTimeLeft = Math.min(
-          MAX_TIME_CAP,
-          prev.timeLeft + WAVE_CLEAR_TIME_BONUS + bonusUpgradeTime,
-        );
-        const nextMaxTime = Math.max(prev.maxTime, nextTimeLeft);
 
         return {
           ...prev,
-          wave: nextWave,
-          waveTarget: nextTarget,
-          waveProgress: 0,
-          timeLeft: nextTimeLeft,
-          maxTime: nextMaxTime,
+          wCoins: prev.wCoins - item.cost,
           baseChips: nextBaseChips,
           baseMult: nextBaseMult,
-          safetyNetUsed: false,
+          timeLeft: nextTimeLeft,
+          maxTime: Math.max(prev.maxTime, nextTimeLeft),
         };
       });
 
-      // Regenerate upcoming queue if entering The Marathon boss wave
-      if (nextBoss?.id === 'the-marathon') {
-        setWordQueue((prev) => [
-          ...prev.slice(0, currentWordIndex + 1),
-          ...generateWordQueue(40, true),
-        ]);
+      if (item.type === 'joker') {
+        setOwnedJokers((prev) => {
+          if (prev.length >= MAX_JOKERS || prev.some((j) => j.id === item.joker.id)) return prev;
+          return [...prev, item.joker];
+        });
+      } else if (item.type === 'helper') {
+        setOwnedHelpers((prev) => {
+          if (prev.length >= MAX_HELPERS) return prev;
+          return [...prev, item.helper];
+        });
       }
 
-      setActiveBoss(nextBoss);
-      setDraftOptions([]);
-      setTypedText('');
-      wordStartTimeRef.current = null;
-      wordHadMistakeRef.current = false;
-      isFirstWordOfWaveRef.current = true;
-      setPhase('playing');
+      setShopItems((prev) => prev.map((i) => (i.uid === uid ? { ...i, sold: true } : i)));
     },
-    [phase, draftOptions, runStats.wave, currentWordIndex],
+    [phase, shopItems, runStats.wCoins, ownedJokers.length, ownedHelpers.length],
+  );
+
+  const handleSellJoker = useCallback(
+    (jokerId: string) => {
+      if (phase !== 'shop') return;
+      const joker = ownedJokers.find((j) => j.id === jokerId);
+      if (!joker) return;
+
+      playCardPick();
+      const sellValue = getJokerSellValue(joker.rarity);
+      setOwnedJokers((prev) => prev.filter((j) => j.id !== jokerId));
+      setRunStats((prev) => ({
+        ...prev,
+        wCoins: prev.wCoins + sellValue,
+      }));
+    },
+    [phase, ownedJokers],
+  );
+
+  const handleRerollShop = useCallback(() => {
+    if (phase !== 'shop' || runStats.wCoins < REROLL_COST) return;
+    playCardPick();
+    setRunStats((prev) => ({
+      ...prev,
+      wCoins: prev.wCoins - REROLL_COST,
+    }));
+    setShopItems(
+      generateShopInventory(
+        ownedJokers.map((j) => j.id),
+        MAX_JOKERS,
+      ),
+    );
+  }, [phase, runStats.wCoins, ownedJokers]);
+
+  const handleContinueFromShop = useCallback(() => {
+    if (phase !== 'shop') return;
+    playCardPick();
+
+    const nextWave = runStats.wave + 1;
+    const nextBoss = getBossForWave(nextWave);
+    const nextTarget = computeWaveTarget(nextWave, nextBoss);
+
+    setRunStats((prev) => {
+      const nextTimeLeft = Math.min(MAX_TIME_CAP, prev.timeLeft + WAVE_CLEAR_TIME_BONUS);
+      const nextMaxTime = Math.max(prev.maxTime, nextTimeLeft);
+      return {
+        ...prev,
+        wave: nextWave,
+        waveTarget: nextTarget,
+        waveProgress: 0,
+        timeLeft: nextTimeLeft,
+        maxTime: nextMaxTime,
+        safetyNetUsed: false,
+      };
+    });
+
+    if (nextBoss?.id === 'the-marathon') {
+      setWordQueue((prev) => [
+        ...prev.slice(0, currentWordIndex + 1),
+        ...generateWordQueue(40, true),
+      ]);
+    }
+
+    setActiveBoss(nextBoss);
+    setShopItems([]);
+    setTypedText('');
+    wordStartTimeRef.current = null;
+    wordHadMistakeRef.current = false;
+    isFirstWordOfWaveRef.current = true;
+    setPhase('playing');
+  }, [phase, runStats.wave, currentWordIndex]);
+
+  const handleUseHelper = useCallback(
+    (slotIndex: number) => {
+      if (effectivePhase !== 'playing') return;
+      const helper = ownedHelpers[slotIndex];
+      if (!helper) return;
+
+      playCardPick();
+      setOwnedHelpers((prev) => prev.filter((_, idx) => idx !== slotIndex));
+
+      if (helper.kind === 'double-word') {
+        setIsScoreSurgeActive(true);
+        spawnPopup('2.5× Armed!', 'mult');
+      } else if (helper.kind === 'time-surge') {
+        setRunStats((prev) => {
+          const nextTime = Math.min(MAX_TIME_CAP, prev.timeLeft + 12);
+          return { ...prev, timeLeft: nextTime, maxTime: Math.max(prev.maxTime, nextTime) };
+        });
+        spawnPopup('+12s Time', 'time');
+      } else if (helper.kind === 'streak-boost') {
+        setRunStats((prev) => {
+          const nextStreak = prev.streak + 10;
+          return { ...prev, streak: nextStreak, bestStreak: Math.max(prev.bestStreak, nextStreak) };
+        });
+        spawnPopup('+10 Streak!', 'chips');
+      } else if (helper.kind === 'silence-boss') {
+        setActiveBoss(null);
+        spawnPopup('Boss Silenced!', 'score');
+      } else if (helper.kind === 'wave-skip') {
+        enterShop(
+          runStats.wave,
+          runStats.timeLeft,
+          ownedJokers.map((j) => j.id),
+        );
+      }
+    },
+    [
+      effectivePhase,
+      ownedHelpers,
+      spawnPopup,
+      enterShop,
+      runStats.wave,
+      runStats.timeLeft,
+      ownedJokers,
+    ],
   );
 
   // Global window keydown listener
@@ -310,10 +437,10 @@ export function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      if (effectivePhase === 'draft') {
-        if (e.key === '1' || e.key === '2' || e.key === '3') {
+      if (effectivePhase === 'shop') {
+        if (e.key === 'Enter') {
           e.preventDefault();
-          handleSelectDraft(Number(e.key) - 1);
+          handleContinueFromShop();
         }
         return;
       }
@@ -359,6 +486,12 @@ export function App() {
       }
 
       // 'playing' phase
+      if (e.key === '1' || e.key === '2' || e.key === '3') {
+        e.preventDefault();
+        handleUseHelper(Number(e.key) - 1);
+        return;
+      }
+
       const targetWord = wordQueue[currentWordIndex] ?? '';
 
       if (e.key === 'Backspace') {
@@ -402,7 +535,12 @@ export function App() {
           previousWord: previousWordRef.current,
           wordDurationMs,
           bossModifierId: activeBoss?.id ?? null,
+          doubleWordMultiplier: isScoreSurgeActive ? 2.5 : 1,
         });
+
+        if (isScoreSurgeActive) {
+          setIsScoreSurgeActive(false);
+        }
 
         setLastBreakdown(breakdown);
         playWordComplete(nextStreak);
@@ -448,9 +586,7 @@ export function App() {
         }
 
         if (clearedWave) {
-          playWaveClear();
-          setDraftOptions(getDraftChoices(ownedIds, MAX_JOKERS));
-          setPhase('draft');
+          enterShop(runStats.wave, runStats.timeLeft, ownedIds);
         }
         return;
       }
@@ -540,11 +676,16 @@ export function App() {
     runStats.baseMult,
     runStats.streak,
     runStats.wpm,
+    runStats.wave,
     runStats.waveProgress,
     runStats.waveTarget,
+    runStats.timeLeft,
     runStats.safetyNetUsed,
     activeBoss,
-    handleSelectDraft,
+    isScoreSurgeActive,
+    enterShop,
+    handleContinueFromShop,
+    handleUseHelper,
     spawnPopup,
     triggerJokersBounce,
     triggerErrorShake,
@@ -625,8 +766,16 @@ export function App() {
       </header>
 
       {/* Main Play Area */}
-      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-5 px-4 pb-10 sm:px-6">
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-4 px-4 pb-10 sm:px-6">
         <JokerRow jokers={ownedJokers} maxJokers={MAX_JOKERS} triggeredJokerIds={triggeredJokerIds} />
+
+        <HelperRow
+          helpers={ownedHelpers}
+          maxHelpers={MAX_HELPERS}
+          onUseHelper={handleUseHelper}
+          isScoreSurgeActive={isScoreSurgeActive}
+          disabled={effectivePhase !== 'playing'}
+        />
 
         <ScoreHud stats={runStats} activeBoss={activeBoss} lastBreakdown={lastBreakdown} />
 
@@ -641,13 +790,21 @@ export function App() {
         />
       </main>
 
-      {effectivePhase === 'draft' && (
-        <DraftModal
+      {effectivePhase === 'shop' && (
+        <ShopModal
           wave={runStats.wave}
-          options={draftOptions}
-          onSelect={handleSelectDraft}
-          ownedJokersCount={ownedJokers.length}
+          wCoins={runStats.wCoins}
+          lastWaveReward={runStats.lastWaveReward}
+          items={shopItems}
+          ownedJokers={ownedJokers}
           maxJokers={MAX_JOKERS}
+          ownedHelpers={ownedHelpers}
+          maxHelpers={MAX_HELPERS}
+          rerollCost={REROLL_COST}
+          onBuyItem={handleBuyShopItem}
+          onSellJoker={handleSellJoker}
+          onReroll={handleRerollShop}
+          onContinue={handleContinueFromShop}
         />
       )}
 

@@ -22,6 +22,22 @@ export interface UpgradeDef {
   value: number;
 }
 
+export type HelperKind =
+  | 'double-word'
+  | 'wave-skip'
+  | 'time-surge'
+  | 'streak-boost'
+  | 'silence-boss';
+
+export interface HelperDef {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  kind: HelperKind;
+  cost: number;
+}
+
 export type DraftOption =
   | {
       type: 'joker';
@@ -30,6 +46,29 @@ export type DraftOption =
   | {
       type: 'upgrade';
       upgrade: UpgradeDef;
+    };
+
+export type ShopItem =
+  | {
+      uid: string;
+      type: 'joker';
+      joker: JokerDef;
+      cost: number;
+      sold: boolean;
+    }
+  | {
+      uid: string;
+      type: 'upgrade';
+      upgrade: UpgradeDef;
+      cost: number;
+      sold: boolean;
+    }
+  | {
+      uid: string;
+      type: 'helper';
+      helper: HelperDef;
+      cost: number;
+      sold: boolean;
     };
 
 export interface BossModifier {
@@ -59,10 +98,12 @@ export interface FloatingPopup {
   y?: number;
 }
 
-export type GamePhase = 'idle' | 'playing' | 'draft' | 'gameover';
+export type GamePhase = 'idle' | 'playing' | 'shop' | 'gameover';
 
 export interface RunStats {
   score: number;
+  wCoins: number;
+  lastWaveReward: number;
   wave: number;
   waveTarget: number;
   waveProgress: number;

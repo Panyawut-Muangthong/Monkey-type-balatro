@@ -50,6 +50,9 @@ export function ScoreHud({ stats, activeBoss, lastBreakdown }: ScoreHudProps) {
               <span className="rounded-md bg-[#e2b714]/15 px-2 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-[#e2b714]">
                 Wave {stats.wave}
               </span>
+              <span className="rounded-md border border-[#e2b714]/40 bg-[#e2b714]/10 px-2 py-0.5 font-mono-type text-xs font-bold text-[#e2b714]">
+                {stats.wCoins} W
+              </span>
               <span className="font-mono-type text-xs text-[#646669]">
                 Score:{' '}
                 <span className="font-bold text-[#d1d0c5]">

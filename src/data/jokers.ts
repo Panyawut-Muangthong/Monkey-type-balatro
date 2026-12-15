@@ -1,10 +1,75 @@
 import type {
   BossModifier,
   DraftOption,
+  HelperDef,
   JokerDef,
+  JokerRarity,
+  ShopItem,
   UpgradeDef,
+  UpgradeKind,
   WordScoreBreakdown,
 } from '../types/game';
+
+export const HELPERS: readonly HelperDef[] = [
+  {
+    id: 'score-surge',
+    name: 'Score Surge',
+    description: 'Single-use: Your next completed word scores 2.5× total points!',
+    icon: '⚡',
+    kind: 'double-word',
+    cost: 5,
+  },
+  {
+    id: 'time-capsule',
+    name: 'Time Capsule',
+    description: 'Single-use: Instantly adds +12 seconds to the timer.',
+    icon: '⏳',
+    kind: 'time-surge',
+    cost: 6,
+  },
+  {
+    id: 'streak-tonic',
+    name: 'Streak Tonic',
+    description: 'Single-use: Instantly adds +10 to your Perfect Streak.',
+    icon: '🔥',
+    kind: 'streak-boost',
+    cost: 5,
+  },
+  {
+    id: 'boss-silencer',
+    name: 'Boss Silencer',
+    description: 'Single-use: Disables the active Boss Modifier for this wave.',
+    icon: '✂️',
+    kind: 'silence-boss',
+    cost: 7,
+  },
+  {
+    id: 'wave-skipper',
+    name: 'Wave Skipper',
+    description: 'Single-use: Instantly clears the current wave and opens the Shop!',
+    icon: '🚀',
+    kind: 'wave-skip',
+    cost: 12,
+  },
+];
+
+export function getJokerCost(rarity: JokerRarity): number {
+  if (rarity === 'rare') return 16;
+  if (rarity === 'uncommon') return 11;
+  return 7;
+}
+
+export function getJokerSellValue(rarity: JokerRarity): number {
+  if (rarity === 'rare') return 8;
+  if (rarity === 'uncommon') return 6;
+  return 4;
+}
+
+export function getUpgradeCost(kind: UpgradeKind): number {
+  if (kind === 'mult') return 8;
+  if (kind === 'chips') return 6;
+  return 5;
+}
 
 export const JOKERS: readonly JokerDef[] = [
   {
@@ -229,6 +294,76 @@ export function getDraftChoices(ownedJokerIds: string[], maxJokers: number): Dra
   return choices.slice(0, 3);
 }
 
+let shopItemSeq = 0;
+
+/**
+ * Generates 4 items for the between-wave Shop:
+ * a mix of Jokers (if available), Upgrades, and Single-Use Helpers.
+ */
+export function generateShopInventory(ownedJokerIds: string[], maxJokers: number): ShopItem[] {
+  const ownedSet = new Set(ownedJokerIds);
+  const availableJokers = JOKERS.filter((j) => !ownedSet.has(j.id));
+  const items: ShopItem[] = [];
+
+  // 1-2 Jokers weighted by rarity (even if slots are full, player can sell a Joker first!)
+  const weighted: JokerDef[] = [];
+  for (const joker of availableJokers) {
+    const weight = joker.rarity === 'common' ? 3 : joker.rarity === 'uncommon' ? 2 : 1;
+    for (let w = 0; w < weight; w++) {
+      weighted.push(joker);
+    }
+  }
+
+  const pickedJokerIds = new Set<string>();
+  const targetJokers = Math.min(ownedJokerIds.length >= maxJokers ? 1 : 2, availableJokers.length);
+  let guard = 0;
+  while (pickedJokerIds.size < targetJokers && guard < 50) {
+    guard++;
+    const pick = weighted[Math.floor(Math.random() * weighted.length)];
+    if (!pickedJokerIds.has(pick.id)) {
+      pickedJokerIds.add(pick.id);
+      shopItemSeq += 1;
+      items.push({
+        uid: `shop-${shopItemSeq}`,
+        type: 'joker',
+        joker: pick,
+        cost: getJokerCost(pick.rarity),
+        sold: false,
+      });
+    }
+  }
+
+  // 1 Upgrade card
+  const shuffledUpgrades = shuffleArray(UPGRADES);
+  if (shuffledUpgrades.length > 0) {
+    const up = shuffledUpgrades[0];
+    shopItemSeq += 1;
+    items.push({
+      uid: `shop-${shopItemSeq}`,
+      type: 'upgrade',
+      upgrade: up,
+      cost: getUpgradeCost(up.kind),
+      sold: false,
+    });
+  }
+
+  // Fill remaining slots (up to 4 total) with Single-Use Helpers
+  const shuffledHelpers = shuffleArray(HELPERS);
+  for (const helper of shuffledHelpers) {
+    if (items.length >= 4) break;
+    shopItemSeq += 1;
+    items.push({
+      uid: `shop-${shopItemSeq}`,
+      type: 'helper',
+      helper,
+      cost: helper.cost,
+      sold: false,
+    });
+  }
+
+  return items;
+}
+
 export interface EvaluateWordParams {
   word: string;
   ownedJokerIds: string[];
@@ -241,6 +376,7 @@ export interface EvaluateWordParams {
   previousWord?: string;
   wordDurationMs?: number;
   bossModifierId?: string | null;
+  doubleWordMultiplier?: number;
 }
 
 const VOWELS = new Set(['a', 'e', 'i', 'o', 'u']);
@@ -263,6 +399,7 @@ export function evaluateWordScore(params: EvaluateWordParams): WordScoreBreakdow
     previousWord,
     wordDurationMs,
     bossModifierId,
+    doubleWordMultiplier = 1,
   } = params;
 
   const owned = new Set(ownedJokerIds);
@@ -381,6 +518,10 @@ export function evaluateWordScore(params: EvaluateWordParams): WordScoreBreakdow
       multFactor *= 1.25;
       triggeredJokerIds.push('golden-key');
     }
+  }
+
+  if (doubleWordMultiplier > 1) {
+    multFactor *= doubleWordMultiplier;
   }
 
   const totalPoints = Math.round((baseChips + addedChips) * (effectiveBaseMult * multFactor));
