@@ -27,9 +27,10 @@ import {
 } from './utils/sound';
 
 const MAX_JOKERS = 5;
-const INITIAL_TIME = 45;
-const WAVE_CLEAR_TIME_BONUS = 8;
-const WORD_COMPLETE_TIME_BONUS = 0.6;
+const INITIAL_TIME = 40;
+const MAX_TIME_CAP = 55;
+const WAVE_CLEAR_TIME_BONUS = 5;
+const WORD_COMPLETE_TIME_BONUS = 0.35;
 const WAVE_1_TARGET = 400;
 
 function createInitialStats(): RunStats {
@@ -62,7 +63,7 @@ function getBossForWave(wave: number): BossModifier | null {
 }
 
 function computeWaveTarget(wave: number, boss: BossModifier | null): number {
-  const base = Math.round(WAVE_1_TARGET * Math.pow(1.35, wave - 1));
+  const base = Math.round(WAVE_1_TARGET * Math.pow(1.42, wave - 1));
   return boss?.id === 'the-taxman' ? Math.round(base * 1.3) : base;
 }
 
@@ -189,10 +190,11 @@ export function App() {
       lastTick = now;
 
       activePlayMsRef.current += deltaMs;
-      const drainMultiplier = activeBoss?.id === 'the-rush' ? 1.35 : 1;
-      const deltaSec = (deltaMs / 1000) * drainMultiplier;
+      const bossDrainMultiplier = activeBoss?.id === 'the-rush' ? 1.35 : 1;
 
       setRunStats((prev) => {
+        const waveDrainScale = Math.min(2.2, 1 + (prev.wave - 1) * 0.08);
+        const deltaSec = (deltaMs / 1000) * bossDrainMultiplier * waveDrainScale;
         const nextTime = Math.max(0, prev.timeLeft - deltaSec);
         const minutes = Math.max(0.05, activePlayMsRef.current / 60000);
         const wpm = prev.correctChars > 0 ? (prev.correctChars / 5) / minutes : 0;
@@ -265,7 +267,10 @@ export function App() {
           if (option.upgrade.kind === 'time') bonusUpgradeTime += option.upgrade.value;
         }
 
-        const nextTimeLeft = prev.timeLeft + WAVE_CLEAR_TIME_BONUS + bonusUpgradeTime;
+        const nextTimeLeft = Math.min(
+          MAX_TIME_CAP,
+          prev.timeLeft + WAVE_CLEAR_TIME_BONUS + bonusUpgradeTime,
+        );
         const nextMaxTime = Math.max(prev.maxTime, nextTimeLeft);
 
         return {
@@ -414,7 +419,7 @@ export function App() {
         const totalBonusTime = WORD_COMPLETE_TIME_BONUS + breakdown.bonusTime;
 
         setRunStats((prev) => {
-          const nextTimeLeft = prev.timeLeft + totalBonusTime;
+          const nextTimeLeft = Math.min(MAX_TIME_CAP, prev.timeLeft + totalBonusTime);
           return {
             ...prev,
             score: prev.score + breakdown.totalPoints,
