@@ -98,7 +98,7 @@ export interface FloatingPopup {
   y?: number;
 }
 
-export type GamePhase = 'idle' | 'playing' | 'shop' | 'gameover';
+export type GamePhase = 'menu' | 'idle' | 'playing' | 'shop' | 'gameover';
 
 export interface RunStats {
   score: number;

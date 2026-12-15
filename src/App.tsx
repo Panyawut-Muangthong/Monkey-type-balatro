@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameOverModal } from './components/GameOverModal';
 import { HelperRow } from './components/HelperRow';
 import { JokerRow } from './components/JokerRow';
+import { MainMenu } from './components/MainMenu';
 import { ReactiveBackground, type ReactiveBackgroundHandle } from './components/ReactiveBackground';
 import { ScoreHud } from './components/ScoreHud';
 import { ShopModal } from './components/ShopModal';
+import { TutorialModal } from './components/TutorialModal';
 import { TypingArena } from './components/TypingArena';
 import {
   BOSS_MODIFIERS,
@@ -118,10 +120,10 @@ function computeWaveTarget(wave: number, boss: BossModifier | null): number {
 export function App() {
   const [initialSave] = useState<SavedGameState | null>(() => loadSavedState());
 
-  const [phase, setPhase] = useState<GamePhase>(() => initialSave?.phase ?? 'idle');
-  const [isPaused, setIsPaused] = useState<boolean>(
-    () => initialSave?.phase === 'playing' && (initialSave.runStats?.timeLeft ?? 0) > 0,
-  );
+  const [phase, setPhase] = useState<GamePhase>('menu');
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [savedPreview, setSavedPreview] = useState<SavedGameState | null>(() => initialSave);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
   const [wordQueue, setWordQueue] = useState<string[]>(() =>
     initialSave?.wordQueue?.length ? initialSave.wordQueue : generateWordQueue(45, false),
   );
@@ -255,7 +257,44 @@ export function App() {
     isFirstWordOfWaveRef.current = true;
     activePlayMsRef.current = 0;
     gameOverPlayedRef.current = false;
+    setSavedPreview(null);
+    setShowTutorial(false);
   }, []);
+
+  const handleContinueGame = useCallback(() => {
+    const save = loadSavedState();
+    if (!save || !save.runStats || save.runStats.timeLeft <= 0) return;
+
+    bgmEngine.stop();
+    setWordQueue(save.wordQueue.length ? save.wordQueue : generateWordQueue(45, false));
+    setCurrentWordIndex(save.currentWordIndex ?? 0);
+    setTypedText(save.typedText ?? '');
+    setRunStats(save.runStats);
+    setOwnedJokers(save.ownedJokers ?? []);
+    setOwnedHelpers(save.ownedHelpers ?? []);
+    setShopItems(save.shopItems ?? []);
+    setIsScoreSurgeActive(save.isScoreSurgeActive ?? false);
+    setActiveBoss(save.activeBoss ?? null);
+    activePlayMsRef.current = save.activePlayMs ?? 0;
+    gameOverPlayedRef.current = false;
+    setTriggeredJokerIds([]);
+    setFloatingPopups([]);
+    setLastBreakdown(null);
+    setHasErrorShake(false);
+
+    const targetPhase = save.phase === 'menu' || save.phase === 'gameover' ? 'idle' : save.phase;
+    setIsPaused(targetPhase === 'playing');
+    setPhase(targetPhase);
+  }, []);
+
+  const handleReturnToMenu = useCallback(() => {
+    bgmEngine.stop();
+    if (effectivePhase !== 'menu' && effectivePhase !== 'gameover') {
+      setSavedPreview(loadSavedState());
+    }
+    setIsPaused(false);
+    setPhase('menu');
+  }, [effectivePhase]);
 
   // Sync initial mute preferences on mount
   useEffect(() => {
@@ -284,6 +323,7 @@ export function App() {
     };
   }, [
     effectivePhase,
+    showTutorial,
     isPaused,
     wordQueue,
     currentWordIndex,
@@ -299,9 +339,9 @@ export function App() {
     crtEnabled,
   ]);
 
-  // Persist discrete state transitions & preferences immediately
+  // Persist discrete state transitions & preferences immediately (skip overwriting save while on menu)
   useEffect(() => {
-    if (!latestSaveRef.current) return;
+    if (effectivePhase === 'menu' || !latestSaveRef.current) return;
     try {
       window.localStorage.setItem(SAVE_KEY, JSON.stringify(latestSaveRef.current));
     } catch {
@@ -326,7 +366,7 @@ export function App() {
   // Save exact timeLeft on page reload/close and every 1s during active play
   useEffect(() => {
     const flushSave = () => {
-      if (!latestSaveRef.current) return;
+      if (effectivePhase === 'menu' || !latestSaveRef.current) return;
       try {
         window.localStorage.setItem(SAVE_KEY, JSON.stringify(latestSaveRef.current));
       } catch {
@@ -598,6 +638,8 @@ export function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+      if (effectivePhase === 'menu' || showTutorial) return;
+
       if (effectivePhase === 'shop') {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -850,6 +892,7 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     effectivePhase,
+    showTutorial,
     isPaused,
     wordQueue,
     currentWordIndex,
@@ -939,32 +982,52 @@ export function App() {
             CRT {crtEnabled ? 'On' : 'Off'}
           </button>
 
-          {effectivePhase === 'playing' && (
-            <button
-              type="button"
-              onClick={handleTogglePause}
-              className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
-                isPaused
-                  ? 'border-[#e2b714] bg-[#e2b714]/20 text-[#e2b714]'
-                  : 'border-[#323437] bg-[#25272a] text-[#d1d0c5] hover:border-[#e2b714]/60 hover:text-[#e2b714]'
-              }`}
-            >
-              {isPaused ? '▶ Resume [Esc]' : '⏸ Pause [Esc]'}
-            </button>
-          )}
+          {effectivePhase !== 'menu' && (
+            <>
+              <button
+                type="button"
+                onClick={handleReturnToMenu}
+                className="cursor-pointer rounded-lg border border-[#323437] bg-[#25272a] px-3 py-1.5 font-mono-type text-xs font-medium text-[#d1d0c5] transition-colors hover:border-[#009dff]/60 hover:text-[#009dff]"
+              >
+                ⌂ Menu
+              </button>
 
-          <button
-            type="button"
-            onClick={handleRestart}
-            className="cursor-pointer rounded-lg border border-[#323437] bg-[#25272a] px-3 py-1.5 font-mono-type text-xs font-medium text-[#d1d0c5] transition-colors hover:border-[#e2b714]/60 hover:text-[#e2b714]"
-          >
-            ↻ Restart
-          </button>
+              {effectivePhase === 'playing' && (
+                <button
+                  type="button"
+                  onClick={handleTogglePause}
+                  className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
+                    isPaused
+                      ? 'border-[#e2b714] bg-[#e2b714]/20 text-[#e2b714]'
+                      : 'border-[#323437] bg-[#25272a] text-[#d1d0c5] hover:border-[#e2b714]/60 hover:text-[#e2b714]'
+                  }`}
+                >
+                  {isPaused ? '▶ Resume [Esc]' : '⏸ Pause [Esc]'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleRestart}
+                className="cursor-pointer rounded-lg border border-[#323437] bg-[#25272a] px-3 py-1.5 font-mono-type text-xs font-medium text-[#d1d0c5] transition-colors hover:border-[#e2b714]/60 hover:text-[#e2b714]"
+              >
+                ↻ Restart
+              </button>
+            </>
+          )}
         </div>
       </header>
 
-      {/* Main Play Area */}
-      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-4 px-4 pb-10 sm:px-6">
+      {/* Main Content: Main Menu or Play Area */}
+      {effectivePhase === 'menu' ? (
+        <MainMenu
+          savedStats={savedPreview?.runStats ?? null}
+          onNewGame={handleRestart}
+          onContinue={handleContinueGame}
+          onOpenTutorial={() => setShowTutorial(true)}
+        />
+      ) : (
+        <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-4 px-4 pb-10 sm:px-6">
         <div className="flex items-center justify-end">
           <button
             type="button"
@@ -1020,6 +1083,14 @@ export function App() {
           hasErrorShake={hasErrorShake}
         />
       </main>
+      )}
+
+      {showTutorial && (
+        <TutorialModal
+          onClose={() => setShowTutorial(false)}
+          onStartNewGame={handleRestart}
+        />
+      )}
 
       {effectivePhase === 'shop' && (
         <ShopModal
