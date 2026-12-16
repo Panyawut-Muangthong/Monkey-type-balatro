@@ -27,7 +27,7 @@ export function CardArt({
 
   return (
     <img
-      src={`./cards/${id}.png`}
+      src={`./cards/${id}.webp`}
       alt={name}
       style={{ imageRendering: 'pixelated' }}
       className={className}
