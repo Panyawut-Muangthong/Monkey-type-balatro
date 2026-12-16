@@ -1,11 +1,16 @@
+import type { User } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AuthModal } from './components/AuthModal';
 import { DifficultyModal } from './components/DifficultyModal';
 import { GameOverModal } from './components/GameOverModal';
 import { HelperRow } from './components/HelperRow';
 import { JokerRow } from './components/JokerRow';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import { MainMenu } from './components/MainMenu';
+import { ProfileModal } from './components/ProfileModal';
 import { ReactiveBackground, type ReactiveBackgroundHandle } from './components/ReactiveBackground';
 import { ScoreHud } from './components/ScoreHud';
+import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { TutorialModal } from './components/TutorialModal';
 import { TypingArena } from './components/TypingArena';
@@ -17,6 +22,11 @@ import {
   getJokerSellValue,
 } from './data/jokers';
 import { generateShortWordQueue, generateWordQueue } from './data/words';
+import {
+  getUserDisplayInfo,
+  submitLeaderboardRun,
+  supabase,
+} from './lib/supabase';
 import type {
   BossModifier,
   DifficultyConfig,
@@ -43,6 +53,7 @@ const MAX_JOKERS = 5;
 const MAX_HELPERS = 3;
 const REROLL_COST = 4;
 const SAVE_KEY = 'typolatro_save_v1';
+const OAUTH_GAMEOVER_RESTORE_KEY = 'typolatro_restore_gameover_v1';
 
 interface SavedGameState {
   phase: GamePhase;
@@ -124,10 +135,30 @@ function computeWaveTarget(
 
 export function App() {
   const [initialSave] = useState<SavedGameState | null>(() => loadSavedState());
+  const [restoredFromOAuth] = useState<boolean>(() => {
+    try {
+      const flag = window.localStorage.getItem(OAUTH_GAMEOVER_RESTORE_KEY);
+      if (flag === '1') {
+        window.localStorage.removeItem(OAUTH_GAMEOVER_RESTORE_KEY);
+        return true;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return false;
+  });
 
-  const [phase, setPhase] = useState<GamePhase>('menu');
+  const [phase, setPhase] = useState<GamePhase>(() =>
+    restoredFromOAuth && initialSave?.phase === 'gameover' ? 'gameover' : 'menu',
+  );
   const [showTutorial, setShowTutorial] = useState(false);
   const [showDifficultyModal, setShowDifficultyModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'submitting' | 'saved' | 'error'>('idle');
   const [savedPreview, setSavedPreview] = useState<SavedGameState | null>(() => initialSave);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [wordQueue, setWordQueue] = useState<string[]>(() =>
@@ -149,6 +180,7 @@ export function App() {
     () => initialSave?.ownedHelpers ?? [],
   );
   const [shopItems, setShopItems] = useState<ShopItem[]>(() => initialSave?.shopItems ?? []);
+  const [shopRerollCount, setShopRerollCount] = useState(0);
   const [isScoreSurgeActive, setIsScoreSurgeActive] = useState<boolean>(
     () => initialSave?.isScoreSurgeActive ?? false,
   );
@@ -163,7 +195,9 @@ export function App() {
   const [muted, setMuted] = useState<boolean>(() => initialSave?.muted ?? false);
   const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => initialSave?.bgmEnabled ?? true);
   const [crtEnabled, setCrtEnabled] = useState<boolean>(() => initialSave?.crtEnabled ?? true);
-  const [cardsExpanded, setCardsExpanded] = useState<boolean>(true);
+  const [cardsExpanded, setCardsExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
 
   // Refs for timing and per-word state without stale closures
   const bgRef = useRef<ReactiveBackgroundHandle | null>(null);
@@ -175,7 +209,8 @@ export function App() {
   const popupCounterRef = useRef(0);
   const triggerTimeoutRef = useRef<number | null>(null);
   const shakeTimeoutRef = useRef<number | null>(null);
-  const gameOverPlayedRef = useRef(false);
+  const gameOverPlayedRef = useRef(restoredFromOAuth && initialSave?.phase === 'gameover');
+  const scoreSubmittedRef = useRef(false);
 
   const effectivePhase: GamePhase =
     phase === 'playing' && runStats.timeLeft <= 0 ? 'gameover' : phase;
@@ -269,9 +304,11 @@ export function App() {
     isFirstWordOfWaveRef.current = true;
     activePlayMsRef.current = 0;
     gameOverPlayedRef.current = false;
+    scoreSubmittedRef.current = false;
     setSavedPreview(null);
     setShowTutorial(false);
     setShowDifficultyModal(false);
+    setSubmitStatus('idle');
   }, []);
 
   const handleRestart = useCallback(() => {
@@ -294,6 +331,7 @@ export function App() {
     setActiveBoss(save.activeBoss ?? null);
     activePlayMsRef.current = save.activePlayMs ?? 0;
     gameOverPlayedRef.current = false;
+    scoreSubmittedRef.current = false;
     setTriggeredJokerIds([]);
     setFloatingPopups([]);
     setLastBreakdown(null);
@@ -311,6 +349,18 @@ export function App() {
     }
     setIsPaused(false);
     setPhase('menu');
+  }, [effectivePhase]);
+
+  const handleOpenAuth = useCallback(() => {
+    if (effectivePhase === 'gameover' && latestSaveRef.current) {
+      try {
+        window.localStorage.setItem(SAVE_KEY, JSON.stringify(latestSaveRef.current));
+        window.localStorage.setItem(OAUTH_GAMEOVER_RESTORE_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setShowAuthModal(true);
   }, [effectivePhase]);
 
   // Sync initial mute preferences on mount
@@ -342,6 +392,10 @@ export function App() {
     effectivePhase,
     showTutorial,
     showDifficultyModal,
+    showAuthModal,
+    showProfileModal,
+    showLeaderboardModal,
+    showSettingsModal,
     isPaused,
     currentDiff,
     wordQueue,
@@ -436,14 +490,56 @@ export function App() {
     return () => window.clearInterval(intervalId);
   }, [effectivePhase, isPaused, activeBoss, currentDiff.drainMultiplier]);
 
-  // Play Game Over sound once when transitioning to gameover
+  // Subscribe to Supabase Auth session
   useEffect(() => {
-    if (effectivePhase === 'gameover' && !gameOverPlayedRef.current) {
+    void supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user ?? null);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // Play Game Over sound once & auto-submit score if logged in
+  useEffect(() => {
+    if (effectivePhase !== 'gameover') return;
+
+    if (!gameOverPlayedRef.current) {
       gameOverPlayedRef.current = true;
       bgmEngine.stop();
       playGameOver();
     }
-  }, [effectivePhase]);
+
+    if (user && runStats.score > 0 && !scoreSubmittedRef.current) {
+      scoreSubmittedRef.current = true;
+      setSubmitStatus('submitting');
+      void submitLeaderboardRun({
+        user,
+        difficulty: runStats.difficulty ?? 'normal',
+        score: runStats.score,
+        wave: runStats.wave,
+        wpm: runStats.wpm,
+        accuracy: runStats.accuracy,
+        bestStreak: runStats.bestStreak,
+        jokersCount: ownedJokers.length,
+      }).then((res) => {
+        setSubmitStatus(res.ok ? 'saved' : 'error');
+      });
+    }
+  }, [
+    effectivePhase,
+    user,
+    runStats.difficulty,
+    runStats.score,
+    runStats.wave,
+    runStats.wpm,
+    runStats.accuracy,
+    runStats.bestStreak,
+    ownedJokers.length,
+  ]);
 
   // Keep dynamic EDM BGM synced with game phase, pause state, tension, streak & boss
   useEffect(() => {
@@ -459,16 +555,20 @@ export function App() {
     }
   }, [effectivePhase, isPaused, tension, runStats.streak, activeBoss]);
 
+  const currentRerollCost = REROLL_COST + shopRerollCount * 2;
+
   const enterShop = useCallback(
     (wave: number, timeLeft: number, ownedJokerIds: string[]) => {
       playWaveClear();
-      const reward = 10 + wave * 2 + Math.floor(timeLeft / 10) + currentDiff.bonusWPerWave;
+      const reward =
+        8 + Math.min(10, wave) + Math.min(3, Math.floor(timeLeft / 15)) + currentDiff.bonusWPerWave;
       setRunStats((prev) => ({
         ...prev,
         wCoins: prev.wCoins + reward,
         lastWaveReward: reward,
       }));
-      setShopItems(generateShopInventory(ownedJokerIds, MAX_JOKERS));
+      setShopRerollCount(0);
+      setShopItems(generateShopInventory(ownedJokerIds, MAX_JOKERS, wave));
       setPhase('shop');
     },
     [currentDiff.bonusWPerWave],
@@ -543,19 +643,21 @@ export function App() {
   );
 
   const handleRerollShop = useCallback(() => {
-    if (phase !== 'shop' || runStats.wCoins < REROLL_COST) return;
+    if (phase !== 'shop' || runStats.wCoins < currentRerollCost) return;
     playCardPick();
     setRunStats((prev) => ({
       ...prev,
-      wCoins: prev.wCoins - REROLL_COST,
+      wCoins: prev.wCoins - currentRerollCost,
     }));
+    setShopRerollCount((prev) => prev + 1);
     setShopItems(
       generateShopInventory(
         ownedJokers.map((j) => j.id),
         MAX_JOKERS,
+        runStats.wave,
       ),
     );
-  }, [phase, runStats.wCoins, ownedJokers]);
+  }, [phase, runStats.wCoins, runStats.wave, currentRerollCost, ownedJokers]);
 
   const handleContinueFromShop = useCallback(() => {
     if (phase !== 'shop') return;
@@ -673,7 +775,26 @@ export function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      if (effectivePhase === 'menu' || showTutorial || showDifficultyModal) return;
+      if (
+        effectivePhase === 'menu' ||
+        showTutorial ||
+        showDifficultyModal ||
+        showAuthModal ||
+        showProfileModal ||
+        showLeaderboardModal ||
+        showSettingsModal
+      ) {
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) &&
+        target.dataset.typingProxy !== 'true'
+      ) {
+        return;
+      }
 
       if (effectivePhase === 'shop') {
         if (e.key === 'Enter') {
@@ -955,6 +1076,10 @@ export function App() {
     effectivePhase,
     showTutorial,
     showDifficultyModal,
+    showAuthModal,
+    showProfileModal,
+    showLeaderboardModal,
+    showSettingsModal,
     isPaused,
     currentDiff,
     wordQueue,
@@ -1010,41 +1135,41 @@ export function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleToggleMute}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
-              muted
-                ? 'border-[#ca4754]/50 bg-[#ca4754]/10 text-[#ca4754]'
-                : 'border-[#323437] bg-[#25272a] text-[#d1d0c5] hover:border-[#646669]'
-            }`}
-          >
-            {muted ? '🔇 Muted' : '🔊 Sound'}
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {user ? (
+            <button
+              type="button"
+              onClick={() => setShowProfileModal(true)}
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#323437] bg-[#25272a] px-2.5 py-1 transition-colors hover:border-[#e2b714]/60"
+            >
+              {getUserDisplayInfo(user).avatarUrl && (
+                <img
+                  src={getUserDisplayInfo(user).avatarUrl ?? ''}
+                  alt={getUserDisplayInfo(user).name}
+                  className="h-5 w-5 rounded-full object-cover"
+                />
+              )}
+              <span className="max-w-[110px] truncate font-display text-xs font-bold text-[#d1d0c5]">
+                {getUserDisplayInfo(user).name}
+              </span>
+              <span className="font-mono-type text-[10px] text-[#e2b714]">✎</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleOpenAuth}
+              className="cursor-pointer rounded-lg border border-[#009dff]/50 bg-[#009dff]/10 px-3 py-1.5 font-mono-type text-xs font-bold text-[#009dff] transition-colors hover:bg-[#009dff]/20"
+            >
+              👤 Sign In
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={handleToggleBgm}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
-              !bgmEnabled || muted
-                ? 'border-[#323437] bg-[#25272a] text-[#646669] hover:border-[#646669]'
-                : 'border-[#e2b714]/50 bg-[#e2b714]/10 text-[#e2b714]'
-            }`}
+            onClick={() => setShowSettingsModal(true)}
+            className="cursor-pointer rounded-lg border border-[#323437] bg-[#25272a] px-3 py-1.5 font-mono-type text-xs font-medium text-[#d1d0c5] transition-colors hover:border-[#e2b714]/60 hover:text-[#e2b714]"
           >
-            {bgmEnabled && !muted ? '🎵 BGM On' : '🎵 BGM Off'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCrtEnabled((prev) => !prev)}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 font-mono-type text-xs font-medium transition-colors ${
-              crtEnabled
-                ? 'border-[#009dff]/50 bg-[#009dff]/10 text-[#009dff]'
-                : 'border-[#323437] bg-[#25272a] text-[#646669] hover:border-[#646669]'
-            }`}
-          >
-            CRT {crtEnabled ? 'On' : 'Off'}
+            ⚙ Settings
           </button>
 
           {effectivePhase !== 'menu' && (
@@ -1090,6 +1215,8 @@ export function App() {
           onNewGame={() => setShowDifficultyModal(true)}
           onContinue={handleContinueGame}
           onOpenTutorial={() => setShowTutorial(true)}
+          onOpenLeaderboard={() => setShowLeaderboardModal(true)}
+          onOpenSettings={() => setShowSettingsModal(true)}
         />
       ) : (
         <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-4 px-4 pb-10 sm:px-6">
@@ -1178,7 +1305,8 @@ export function App() {
           maxJokers={MAX_JOKERS}
           ownedHelpers={ownedHelpers}
           maxHelpers={MAX_HELPERS}
-          rerollCost={REROLL_COST}
+          rerollCost={currentRerollCost}
+          nextBoss={getBossForWave(runStats.wave + 1, currentDiff.bossIntervalWaves)}
           onBuyItem={handleBuyShopItem}
           onSellJoker={handleSellJoker}
           onReroll={handleRerollShop}
@@ -1187,7 +1315,51 @@ export function App() {
       )}
 
       {effectivePhase === 'gameover' && (
-        <GameOverModal stats={runStats} ownedJokers={ownedJokers} onRestart={handleRestart} />
+        <GameOverModal
+          stats={runStats}
+          ownedJokers={ownedJokers}
+          onRestart={handleRestart}
+          onOpenLeaderboard={() => setShowLeaderboardModal(true)}
+          onOpenAuth={handleOpenAuth}
+          onReturnToMenu={handleReturnToMenu}
+          onChangeDifficulty={() => {
+            setShowDifficultyModal(true);
+          }}
+          isLoggedIn={user !== null}
+          submitStatus={submitStatus}
+        />
+      )}
+
+      {showSettingsModal && (
+        <SettingsModal
+          muted={muted}
+          bgmEnabled={bgmEnabled}
+          crtEnabled={crtEnabled}
+          cardsExpanded={cardsExpanded}
+          onToggleMute={handleToggleMute}
+          onToggleBgm={handleToggleBgm}
+          onToggleCrt={() => setCrtEnabled((prev) => !prev)}
+          onToggleCardsExpanded={() => setCardsExpanded((prev) => !prev)}
+          onClose={() => setShowSettingsModal(false)}
+        />
+      )}
+
+      {showAuthModal && <AuthModal onClose={() => setShowAuthModal(false)} />}
+
+      {showProfileModal && user && (
+        <ProfileModal
+          user={user}
+          onUserUpdated={setUser}
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
+      {showLeaderboardModal && (
+        <LeaderboardModal
+          initialDifficulty={runStats.difficulty ?? 'normal'}
+          currentUserId={user?.id ?? null}
+          onClose={() => setShowLeaderboardModal(false)}
+        />
       )}
     </div>
   );

@@ -234,8 +234,6 @@ export const ReactiveBackground = forwardRef<ReactiveBackgroundHandle, ReactiveB
             ctx.translate(item.x, item.y);
             ctx.rotate(item.rotation);
             ctx.font = `700 ${Math.round(item.size)}px "JetBrains Mono", monospace`;
-            ctx.shadowColor = `rgba(${item.color}, ${(riseRatio * 0.75).toFixed(3)})`;
-            ctx.shadowBlur = 4 + riseRatio * 18;
             ctx.fillStyle = `rgba(${item.color}, ${item.alpha.toFixed(3)})`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';

@@ -1,4 +1,10 @@
-import { useEffect, useRef } from 'react';
+import {
+  memo,
+  useEffect,
+  useRef,
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import type { BossModifier, FloatingPopup, GamePhase, PopupColor } from '../types/game';
 
 interface TypingArenaProps {
@@ -20,8 +26,9 @@ const POPUP_COLORS: Record<PopupColor, string> = {
 };
 
 const FUTURE_WORDS_BUFFER = 36;
+const CHUNK_SIZE = 24;
 
-export function TypingArena({
+export const TypingArena = memo(function TypingArena({
   wordQueue,
   currentWordIndex,
   typedText,
@@ -33,9 +40,36 @@ export function TypingArena({
   const isBlindfold = activeBoss?.id === 'the-blindfold';
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeWordRef = useRef<HTMLSpanElement | null>(null);
+  const hiddenInputRef = useRef<HTMLInputElement | null>(null);
+  const isUnidentifiedKeyRef = useRef(false);
 
-  // Keep windowStart at 0 so previously typed words never get removed and reflow lines
-  const visibleWords = wordQueue.slice(0, currentWordIndex + FUTURE_WORDS_BUFFER);
+  const handleProxyKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    isUnidentifiedKeyRef.current = e.key === 'Unidentified';
+  };
+
+  const handleProxyChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    const nativeEvent = e.nativeEvent as InputEvent | undefined;
+    const inputType = nativeEvent?.inputType ?? '';
+
+    if (isUnidentifiedKeyRef.current || inputType === 'deleteContentBackward') {
+      if (inputType === 'deleteContentBackward') {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+      } else if (val.length > 0) {
+        for (const ch of val) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+        }
+      }
+    }
+
+    e.target.value = '';
+    isUnidentifiedKeyRef.current = false;
+  };
+
+  // Trim past words only in 24-word chunks so DOM stays small (~60 words max) without per-word reflow
+  const windowStart = Math.floor(Math.max(0, currentWordIndex - CHUNK_SIZE) / CHUNK_SIZE) * CHUNK_SIZE;
+  const prevWindowStartRef = useRef(windowStart);
+  const visibleWords = wordQueue.slice(windowStart, currentWordIndex + FUTURE_WORDS_BUFFER);
 
   // Smoothly keep the active word on the middle line (Monkeytype-style line scrolling)
   useEffect(() => {
@@ -43,27 +77,49 @@ export function TypingArena({
     const activeEl = activeWordRef.current;
     if (!container || !activeEl) return;
 
+    const chunkChanged = prevWindowStartRef.current !== windowStart;
+    prevWindowStartRef.current = windowStart;
+
     const lineHeight = activeEl.offsetHeight || 44;
     const targetScrollTop = Math.max(0, activeEl.offsetTop - lineHeight * 1.25);
-    container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
-  }, [currentWordIndex]);
+    container.scrollTo({
+      top: targetScrollTop,
+      behavior: chunkChanged ? 'auto' : 'smooth',
+    });
+  }, [currentWordIndex, windowStart]);
 
   return (
     <div
-      className={`relative w-full rounded-2xl border border-[#323437] bg-[#25272a]/70 px-6 py-8 shadow-inner ${
+      onClick={() => hiddenInputRef.current?.focus()}
+      className={`relative w-full cursor-text rounded-2xl border border-[#323437] bg-[#25272a]/70 px-6 py-8 shadow-inner ${
         hasErrorShake ? 'animate-shake' : ''
       }`}
     >
+      {/* Visually hidden input for mobile/touch virtual keyboard support */}
+      <input
+        ref={hiddenInputRef}
+        type="text"
+        data-typing-proxy="true"
+        autoComplete="off"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        aria-label="Mobile typing input"
+        onKeyDown={handleProxyKeyDown}
+        onChange={handleProxyChange}
+        className="pointer-events-none absolute left-0 top-0 h-0 w-0 opacity-0"
+      />
+
       {/* Idle prompt */}
       {phase === 'idle' && (
         <div className="mb-4 flex items-center justify-center gap-2 text-sm font-display text-[#e2b714]">
           <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[#e2b714]" />
-          <span>Start typing to begin...</span>
+          <span>Start typing to begin... (tap here on mobile)</span>
         </div>
       )}
 
       {/* Floating Score Popups */}
-      <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
+      <div className="pointer-events-none absolute inset-x-0 -top-7 z-20 flex justify-center">
         {floatingPopups.map((popup, idx) => (
           <div
             key={popup.id}
@@ -87,7 +143,7 @@ export function TypingArena({
         aria-label="Typing area"
       >
         {visibleWords.map((word, idx) => {
-          const globalIdx = idx;
+          const globalIdx = windowStart + idx;
           const isCompleted = globalIdx < currentWordIndex;
           const isCurrent = globalIdx === currentWordIndex;
           const isUpcoming = globalIdx > currentWordIndex;
@@ -103,7 +159,7 @@ export function TypingArena({
               } ${isCurrent ? 'bg-[#323437]/45' : ''}`}
             >
               {word.split('').map((char, charIdx) => {
-                let colorClass = 'text-[#646669]';
+                let colorClass = 'text-[#8b8e94]';
                 if (isCompleted) {
                   colorClass = 'text-[#d1d0c5]/75';
                 } else if (isCurrent && charIdx < typedText.length) {
@@ -156,4 +212,4 @@ export function TypingArena({
       </div>
     </div>
   );
-}
+});

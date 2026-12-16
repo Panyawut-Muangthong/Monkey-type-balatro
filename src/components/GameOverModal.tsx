@@ -5,9 +5,25 @@ interface GameOverModalProps {
   stats: RunStats;
   ownedJokers: JokerDef[];
   onRestart: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenAuth?: () => void;
+  onReturnToMenu?: () => void;
+  onChangeDifficulty?: () => void;
+  isLoggedIn?: boolean;
+  submitStatus?: 'idle' | 'submitting' | 'saved' | 'error';
 }
 
-export function GameOverModal({ stats, ownedJokers, onRestart }: GameOverModalProps) {
+export function GameOverModal({
+  stats,
+  ownedJokers,
+  onRestart,
+  onOpenLeaderboard,
+  onOpenAuth,
+  onReturnToMenu,
+  onChangeDifficulty,
+  isLoggedIn = false,
+  submitStatus = 'idle',
+}: GameOverModalProps) {
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
       <div className="animate-modal-in w-full max-w-lg rounded-2xl border border-[#ca4754]/50 bg-[#1e2022] p-6 shadow-2xl">
@@ -88,13 +104,68 @@ export function GameOverModal({ stats, ownedJokers, onRestart }: GameOverModalPr
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={onRestart}
-          className="mt-6 w-full cursor-pointer rounded-xl bg-[#e2b714] py-3 font-display text-base font-bold text-[#1e2022] shadow-lg transition-all hover:bg-[#f0c62b] active:scale-[0.99]"
-        >
-          Play Again
-        </button>
+        {/* Leaderboard Status */}
+        <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#323437] bg-[#25272a]/70 px-3.5 py-2.5 text-xs">
+          {isLoggedIn ? (
+            <span className="font-mono-type text-[#34d399]">
+              {submitStatus === 'submitting'
+                ? '⏳ Saving score to Leaderboard...'
+                : submitStatus === 'saved'
+                ? '✓ Score saved to Leaderboard!'
+                : submitStatus === 'error'
+                ? '⚠ Could not save score (check SQL table)'
+                : 'Ready to rank'}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="cursor-pointer font-mono-type text-[#009dff] hover:underline"
+            >
+              Sign in (Google / GitHub) to save your score →
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            className="shrink-0 cursor-pointer rounded-lg border border-[#e2b714]/40 bg-[#e2b714]/15 px-2.5 py-1 font-mono-type text-[11px] font-bold text-[#e2b714] hover:bg-[#e2b714]/25"
+          >
+            🏆 Ranks
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-2.5">
+          <button
+            type="button"
+            onClick={onRestart}
+            className="w-full cursor-pointer rounded-xl bg-[#e2b714] py-3 font-display text-base font-bold text-[#1e2022] shadow-lg transition-all hover:bg-[#f0c62b] active:scale-[0.99]"
+          >
+            Play Again
+          </button>
+
+          {(onChangeDifficulty || onReturnToMenu) && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {onChangeDifficulty && (
+                <button
+                  type="button"
+                  onClick={onChangeDifficulty}
+                  className="cursor-pointer rounded-xl border border-[#323437] bg-[#25272a] py-2 font-display text-xs font-bold text-[#d1d0c5] transition-colors hover:border-[#009dff]/60 hover:text-[#009dff]"
+                >
+                  Change Difficulty
+                </button>
+              )}
+              {onReturnToMenu && (
+                <button
+                  type="button"
+                  onClick={onReturnToMenu}
+                  className="cursor-pointer rounded-xl border border-[#323437] bg-[#25272a] py-2 font-display text-xs font-bold text-[#d1d0c5] transition-colors hover:border-[#e2b714]/60 hover:text-[#e2b714]"
+                >
+                  Main Menu
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

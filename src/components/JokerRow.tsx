@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { JokerDef, JokerRarity } from '../types/game';
 import { CardArt } from './CardArt';
 
@@ -29,7 +30,7 @@ const RARITY_STYLES: Record<JokerRarity, { border: string; badge: string; glow: 
   },
 };
 
-export function JokerRow({
+export const JokerRow = memo(function JokerRow({
   jokers,
   maxJokers = 5,
   triggeredJokerIds,
@@ -70,7 +71,8 @@ export function JokerRow({
               <div key={joker.id} className="group relative">
                 {/* Pure Artwork Card */}
                 <div
-                  className={`${cardSizeClass} cursor-pointer overflow-hidden rounded-xl border-2 bg-[#18191b] transition-all duration-200 ease-out group-hover:-translate-y-2 group-hover:scale-110 group-hover:-rotate-2 ${
+                  tabIndex={0}
+                  className={`${cardSizeClass} cursor-pointer overflow-hidden rounded-xl border-2 bg-[#18191b] transition-all duration-200 ease-out focus:outline-none focus:ring-2 focus:ring-[#e2b714] group-hover:-translate-y-2 group-hover:scale-110 group-hover:-rotate-2 group-focus-within:-translate-y-2 group-focus-within:scale-105 ${
                     style.border
                   } ${style.glow} ${
                     isTriggered
@@ -87,8 +89,8 @@ export function JokerRow({
                   />
                 </div>
 
-                {/* Special Hover Inspection Popover */}
-                <div className="pointer-events-none absolute left-1/2 top-full z-40 mt-3 w-64 -translate-x-1/2 scale-95 rounded-xl border border-[#323437] bg-[#18191b]/95 p-3 text-left opacity-0 shadow-2xl backdrop-blur-md transition-all duration-200 group-hover:scale-100 group-hover:opacity-100">
+                {/* Special Hover / Focus Inspection Popover */}
+                <div className="pointer-events-none absolute left-1/2 top-full z-40 mt-3 w-64 -translate-x-1/2 scale-95 rounded-xl border border-[#323437] bg-[#18191b]/95 p-3 text-left opacity-0 shadow-2xl backdrop-blur-md transition-all duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100">
                   <div className="flex items-start gap-2.5">
                     <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#323437] bg-[#25272a]">
                       <CardArt
@@ -124,4 +126,4 @@ export function JokerRow({
       </div>
     </div>
   );
-}
+});

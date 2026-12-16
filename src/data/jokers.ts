@@ -356,10 +356,16 @@ let shopItemSeq = 0;
  * Generates 4 items for the between-wave Shop:
  * a mix of Jokers (if available), Upgrades, and Single-Use Helpers.
  */
-export function generateShopInventory(ownedJokerIds: string[], maxJokers: number): ShopItem[] {
+export function generateShopInventory(
+  ownedJokerIds: string[],
+  maxJokers: number,
+  wave = 1,
+): ShopItem[] {
   const ownedSet = new Set(ownedJokerIds);
   const hasDiscount = ownedSet.has('discount-card');
-  const applyDiscount = (cost: number) => (hasDiscount ? Math.max(1, cost - 2) : cost);
+  const waveInflation = Math.floor((Math.max(1, wave) - 1) / 3);
+  const applyDiscount = (cost: number) =>
+    Math.max(1, cost + waveInflation - (hasDiscount ? 2 : 0));
 
   const availableJokers = JOKERS.filter((j) => !ownedSet.has(j.id));
   const items: ShopItem[] = [];

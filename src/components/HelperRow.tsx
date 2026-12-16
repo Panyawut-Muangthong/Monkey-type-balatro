@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { HelperDef } from '../types/game';
 import { CardArt } from './CardArt';
 
@@ -11,7 +12,7 @@ interface HelperRowProps {
   expanded?: boolean;
 }
 
-export function HelperRow({
+export const HelperRow = memo(function HelperRow({
   helpers,
   maxHelpers = 3,
   onUseHelper,
@@ -77,8 +78,8 @@ export function HelperRow({
                 </span>
               </button>
 
-              {/* Special Hover Inspection Popover */}
-              <div className="pointer-events-none absolute right-0 top-full z-40 mt-3 w-64 scale-95 rounded-xl border border-[#323437] bg-[#18191b]/95 p-3 text-left opacity-0 shadow-2xl backdrop-blur-md transition-all duration-200 group-hover:scale-100 group-hover:opacity-100">
+              {/* Special Hover / Focus Inspection Popover */}
+              <div className="pointer-events-none absolute right-0 top-full z-40 mt-3 w-64 scale-95 rounded-xl border border-[#323437] bg-[#18191b]/95 p-3 text-left opacity-0 shadow-2xl backdrop-blur-md transition-all duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100">
                 <div className="flex items-start gap-2.5">
                   <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#323437] bg-[#25272a]">
                     <CardArt
@@ -113,4 +114,4 @@ export function HelperRow({
       </div>
     </div>
   );
-}
+});

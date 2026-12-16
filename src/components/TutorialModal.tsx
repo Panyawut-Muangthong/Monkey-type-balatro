@@ -160,7 +160,8 @@ export function TutorialModal({ onClose, onStartNewGame }: TutorialModalProps) {
             <div className="font-display text-sm font-bold text-[#009dff]">1. Chips × Mult</div>
             <p className="mt-1 text-xs leading-relaxed text-[#d1d0c5]/80">
               Type words and hit <span className="font-mono-type text-[#d1d0c5]">Space</span> to
-              score points and gain <span className="text-[#34d399]">+0.35s</span> time per word.
+              score points and gain <span className="text-[#34d399]">+0.25s–0.5s</span> time per word
+              (scales with difficulty).
             </p>
           </div>
           <div className="rounded-xl border border-[#323437] bg-[#25272a]/60 p-3.5">
@@ -174,7 +175,7 @@ export function TutorialModal({ onClose, onStartNewGame }: TutorialModalProps) {
           <div className="rounded-xl border border-[#323437] bg-[#25272a]/60 p-3.5">
             <div className="font-display text-sm font-bold text-[#ff4c40]">3. Bosses & Pause</div>
             <p className="mt-1 text-xs leading-relaxed text-[#d1d0c5]/80">
-              Boss modifiers appear every 3rd wave. Press{' '}
+              Boss modifiers appear every 2–3 waves depending on difficulty. Press{' '}
               <span className="font-mono-type text-[#d1d0c5]">Esc</span> anytime to pause!
             </p>
           </div>

@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJokerSellValue } from '../data/jokers';
-import type { HelperDef, JokerDef, JokerRarity, ShopItem } from '../types/game';
+import type { BossModifier, HelperDef, JokerDef, JokerRarity, ShopItem } from '../types/game';
 import { CardArt } from './CardArt';
 
 interface ShopCoinPopup {
@@ -19,6 +19,7 @@ interface ShopModalProps {
   ownedHelpers: HelperDef[];
   maxHelpers: number;
   rerollCost: number;
+  nextBoss?: BossModifier | null;
   onBuyItem: (uid: string) => void;
   onSellJoker: (jokerId: string) => void;
   onReroll: () => void;
@@ -53,6 +54,7 @@ export function ShopModal({
   ownedHelpers,
   maxHelpers,
   rerollCost,
+  nextBoss = null,
   onBuyItem,
   onSellJoker,
   onReroll,
@@ -60,10 +62,31 @@ export function ShopModal({
 }: ShopModalProps) {
   const [flashKind, setFlashKind] = useState<'buy' | 'sell' | null>(null);
   const [coinPopups, setCoinPopups] = useState<ShopCoinPopup[]>([]);
+  const [confirmSellId, setConfirmSellId] = useState<string | null>(null);
   const flashTimeoutRef = useRef<number | null>(null);
+  const confirmSellTimeoutRef = useRef<number | null>(null);
   const popupSeqRef = useRef(0);
 
-  const triggerTransactionFx = (amountText: string, kind: 'buy' | 'sell') => {
+  useEffect(() => {
+    return () => {
+      if (flashTimeoutRef.current !== null) {
+        window.clearTimeout(flashTimeoutRef.current);
+      }
+      if (confirmSellTimeoutRef.current !== null) {
+        window.clearTimeout(confirmSellTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const clearConfirmSell = useCallback(() => {
+    setConfirmSellId(null);
+    if (confirmSellTimeoutRef.current !== null) {
+      window.clearTimeout(confirmSellTimeoutRef.current);
+      confirmSellTimeoutRef.current = null;
+    }
+  }, []);
+
+  const triggerTransactionFx = useCallback((amountText: string, kind: 'buy' | 'sell') => {
     setFlashKind(kind);
     if (flashTimeoutRef.current !== null) {
       window.clearTimeout(flashTimeoutRef.current);
@@ -79,23 +102,86 @@ export function ShopModal({
     window.setTimeout(() => {
       setCoinPopups((prev) => prev.filter((p) => p.id !== id));
     }, 850);
-  };
+  }, []);
 
-  const handleBuy = (item: ShopItem) => {
-    triggerTransactionFx(`-${item.cost} W`, 'buy');
-    onBuyItem(item.uid);
-  };
+  const handleBuy = useCallback(
+    (item: ShopItem) => {
+      clearConfirmSell();
+      triggerTransactionFx(`-${item.cost} W`, 'buy');
+      onBuyItem(item.uid);
+    },
+    [clearConfirmSell, triggerTransactionFx, onBuyItem],
+  );
 
-  const handleSell = (joker: JokerDef) => {
-    const sellValue = getJokerSellValue(joker.rarity);
-    triggerTransactionFx(`+${sellValue} W`, 'sell');
-    onSellJoker(joker.id);
-  };
+  const handleSell = useCallback(
+    (joker: JokerDef) => {
+      if (confirmSellId !== joker.id) {
+        setConfirmSellId(joker.id);
+        if (confirmSellTimeoutRef.current !== null) {
+          window.clearTimeout(confirmSellTimeoutRef.current);
+        }
+        confirmSellTimeoutRef.current = window.setTimeout(() => {
+          setConfirmSellId(null);
+          confirmSellTimeoutRef.current = null;
+        }, 2500);
+        return;
+      }
 
-  const handleReroll = () => {
+      clearConfirmSell();
+      const sellValue = getJokerSellValue(joker.rarity);
+      triggerTransactionFx(`+${sellValue} W`, 'sell');
+      onSellJoker(joker.id);
+    },
+    [confirmSellId, clearConfirmSell, triggerTransactionFx, onSellJoker],
+  );
+
+  const handleReroll = useCallback(() => {
+    clearConfirmSell();
     triggerTransactionFx(`-${rerollCost} W`, 'buy');
     onReroll();
-  };
+  }, [clearConfirmSell, triggerTransactionFx, rerollCost, onReroll]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+
+      if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        const item = items[Number(e.key) - 1];
+        if (!item || item.sold || wCoins < item.cost) return;
+        if (item.type === 'joker' && ownedJokers.length >= maxJokers) return;
+        if (item.type === 'helper' && ownedHelpers.length >= maxHelpers) return;
+        e.preventDefault();
+        handleBuy(item);
+        return;
+      }
+
+      if (e.key === 'r' || e.key === 'R') {
+        if (wCoins < rerollCost) return;
+        e.preventDefault();
+        handleReroll();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    items,
+    wCoins,
+    ownedJokers.length,
+    maxJokers,
+    ownedHelpers.length,
+    maxHelpers,
+    rerollCost,
+    handleBuy,
+    handleReroll,
+  ]);
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm overflow-y-auto">
@@ -115,20 +201,28 @@ export function ShopModal({
         {/* Shop Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#323437] pb-4">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-[#e2b714]/15 px-3 py-0.5 font-mono-type text-xs font-bold uppercase tracking-widest text-[#e2b714]">
                 Wave {wave} Cleared!
               </span>
               <span className="rounded-full bg-[#34d399]/15 px-2.5 py-0.5 font-mono-type text-xs font-bold text-[#34d399]">
                 +{lastWaveReward} W Earned
               </span>
+              {nextBoss && (
+                <span
+                  title={nextBoss.description}
+                  className="rounded-full border border-[#ff4c40]/50 bg-[#ff4c40]/15 px-2.5 py-0.5 font-mono-type text-xs font-bold text-[#ff4c40]"
+                >
+                  Next: Boss Wave — {nextBoss.icon} {nextBoss.name}
+                </span>
+              )}
             </div>
             <h2 className="mt-1.5 font-display text-2xl font-bold text-[#d1d0c5]">
               Typolatro Shop
             </h2>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative rounded-xl border border-[#e2b714]/50 bg-[#e2b714]/15 px-4 py-2 font-mono-type text-base font-bold text-[#e2b714] shadow-[0_0_15px_rgba(226,183,20,0.18)]">
               💰 {wCoins} W
               {/* Floating +/- W popups */}
@@ -152,7 +246,7 @@ export function ShopModal({
               disabled={wCoins < rerollCost}
               className="cursor-pointer rounded-xl border border-[#009dff]/60 bg-[#009dff]/15 px-3.5 py-2 font-mono-type text-xs font-bold text-[#009dff] transition-all hover:bg-[#009dff]/25 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              ↻ Reroll ({rerollCost} W)
+              ↻ Reroll ({rerollCost} W) [R]
             </button>
 
             <button
@@ -174,8 +268,9 @@ export function ShopModal({
           </div>
 
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {items.map((item) => {
+            {items.map((item, idx) => {
               const canAfford = wCoins >= item.cost;
+              const deficit = Math.max(0, item.cost - wCoins);
               const jokersFull = item.type === 'joker' && ownedJokers.length >= maxJokers;
               const helpersFull = item.type === 'helper' && ownedHelpers.length >= maxHelpers;
               const disabled = item.sold || !canAfford || jokersFull || helpersFull;
@@ -256,6 +351,9 @@ export function ShopModal({
                     >
                       {tagLabel}
                     </span>
+                    <span className="absolute right-1.5 top-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono-type text-[10px] font-bold text-[#e2b714] backdrop-blur-sm">
+                      [{idx + 1}]
+                    </span>
                   </div>
 
                   {/* Card Footer: Name + Price */}
@@ -280,7 +378,13 @@ export function ShopModal({
                     {description}
                   </p>
 
-                  {!item.sold && (jokersFull || helpersFull) && (
+                  {!item.sold && !canAfford && (
+                    <span className="mt-1.5 font-mono-type text-[10px] font-bold text-[#ca4754]">
+                      Need {deficit} W
+                    </span>
+                  )}
+
+                  {!item.sold && canAfford && (jokersFull || helpersFull) && (
                     <span className="mt-1.5 font-mono-type text-[10px] font-bold text-[#ca4754]">
                       {jokersFull ? 'Joker slots full (sell one below)' : 'Helper slots full (3/3)'}
                     </span>
@@ -328,9 +432,15 @@ export function ShopModal({
                       <button
                         type="button"
                         onClick={() => handleSell(joker)}
-                        className="mt-1.5 w-full cursor-pointer rounded-md border border-[#e2b714]/40 bg-[#e2b714]/15 py-0.5 font-mono-type text-[10px] font-bold text-[#e2b714] transition-colors hover:bg-[#e2b714]/30"
+                        className={`mt-1.5 w-full cursor-pointer rounded-md border py-0.5 font-mono-type text-[10px] font-bold transition-colors ${
+                          confirmSellId === joker.id
+                            ? 'animate-pulse border-[#ff4c40] bg-[#ff4c40]/20 text-[#ff4c40] hover:bg-[#ff4c40]/30'
+                            : 'border-[#e2b714]/40 bg-[#e2b714]/15 text-[#e2b714] hover:bg-[#e2b714]/30'
+                        }`}
                       >
-                        Sell +{sellValue}W
+                        {confirmSellId === joker.id
+                          ? `Confirm +${sellValue}W?`
+                          : `Sell +${sellValue}W`}
                       </button>
                     </div>
                   );

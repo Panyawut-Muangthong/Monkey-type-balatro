@@ -44,9 +44,9 @@ export function ScoreHud({ stats, activeBoss, lastBreakdown }: ScoreHudProps) {
       {/* Main HUD Grid */}
       <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#323437] bg-[#25272a]/90 p-4 shadow-lg md:grid-cols-12 md:items-center">
         {/* Wave & Progress */}
-        <div className="md:col-span-4 space-y-1.5">
-          <div className="flex items-baseline justify-between">
-            <div className="flex items-center gap-2">
+        <div className="md:col-span-5 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-md bg-[#e2b714]/15 px-2 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-[#e2b714]">
                 Wave {stats.wave}
               </span>
@@ -64,27 +64,29 @@ export function ScoreHud({ stats, activeBoss, lastBreakdown }: ScoreHudProps) {
               <span className="rounded-md border border-[#e2b714]/40 bg-[#e2b714]/10 px-2 py-0.5 font-mono-type text-xs font-bold text-[#e2b714]">
                 {stats.wCoins} W
               </span>
-              <span className="font-mono-type text-xs text-[#646669]">
-                Score:{' '}
-                <span className="font-bold text-[#d1d0c5]">
-                  {stats.score.toLocaleString()}
-                </span>
-              </span>
             </div>
-            <span className="font-mono-type text-xs text-[#d1d0c5]/80">
-              {stats.waveProgress.toLocaleString()} / {stats.waveTarget.toLocaleString()}
+            <span className="font-mono-type text-xs text-[#646669]">
+              Score:{' '}
+              <span className="font-bold text-[#d1d0c5]">
+                {stats.score.toLocaleString()}
+              </span>
             </span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#1e2022]">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#e2b714]/80 to-[#e2b714] transition-all duration-200"
-              style={{ width: `${wavePct}%` }}
-            />
+          <div className="flex items-center gap-2">
+            <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[#1e2022]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#e2b714]/80 to-[#e2b714] transition-all duration-200"
+                style={{ width: `${wavePct}%` }}
+              />
+            </div>
+            <span className="shrink-0 font-mono-type text-[11px] text-[#d1d0c5]/80">
+              {stats.waveProgress.toLocaleString()}/{stats.waveTarget.toLocaleString()}
+            </span>
           </div>
         </div>
 
         {/* Balatro Chips × Mult Pill */}
-        <div className="md:col-span-4 flex items-center justify-center gap-2">
+        <div className="md:col-span-3 flex items-center justify-center gap-2">
           <div className="flex items-center rounded-xl border border-[#009dff]/40 bg-[#009dff]/15 px-3.5 py-1.5 shadow-[0_0_15px_rgba(0,157,255,0.15)]">
             <span className="mr-1.5 text-[10px] font-bold uppercase tracking-wider text-[#009dff]/80">
               Chips

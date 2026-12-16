@@ -6,6 +6,8 @@ interface MainMenuProps {
   onNewGame: () => void;
   onContinue: () => void;
   onOpenTutorial: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenSettings?: () => void;
 }
 
 const DEMO_WORDS = [
@@ -28,6 +30,8 @@ export function MainMenu({
   onNewGame,
   onContinue,
   onOpenTutorial,
+  onOpenLeaderboard,
+  onOpenSettings,
 }: MainMenuProps) {
   const [wordIndex, setWordIndex] = useState(0);
   const [charCount, setCharCount] = useState(0);
@@ -194,20 +198,37 @@ export function MainMenu({
             </span>
           </button>
 
-          {/* Settings (Placeholder) */}
+          {/* Leaderboard */}
           <button
             type="button"
-            disabled
-            className="flex w-full cursor-not-allowed items-center justify-between rounded-2xl border border-[#323437]/70 bg-[#25272a]/40 px-5 py-3 text-left opacity-55"
+            onClick={onOpenLeaderboard}
+            className="flex w-full cursor-pointer items-center justify-between rounded-2xl border border-[#323437] bg-[#25272a] px-5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#e2b714]/60 hover:bg-[#2c2e31]"
+          >
+            <div>
+              <div className="font-display text-sm font-bold text-[#d1d0c5]">🏆 Leaderboard</div>
+              <div className="font-mono-type text-[11px] text-[#646669]">
+                Top scores by difficulty
+              </div>
+            </div>
+            <span className="rounded bg-[#e2b714]/15 px-2 py-0.5 font-mono-type text-[10px] font-bold uppercase text-[#e2b714]">
+              Ranks
+            </span>
+          </button>
+
+          {/* Settings */}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex w-full cursor-pointer items-center justify-between rounded-2xl border border-[#323437] bg-[#25272a] px-5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#d1d0c5]/60 hover:bg-[#2c2e31]"
           >
             <div>
               <div className="font-display text-sm font-bold text-[#d1d0c5]">⚙ Settings</div>
               <div className="font-mono-type text-[11px] text-[#646669]">
-                Audio & visual options
+                Audio, CRT & card size options
               </div>
             </div>
-            <span className="rounded bg-[#323437] px-2 py-0.5 font-mono-type text-[10px] font-bold uppercase text-[#646669]">
-              Soon
+            <span className="rounded bg-[#323437] px-2 py-0.5 font-mono-type text-[10px] font-bold uppercase text-[#d1d0c5]">
+              Options
             </span>
           </button>
         </div>
