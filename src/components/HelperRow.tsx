@@ -21,8 +21,8 @@ export const HelperRow = memo(function HelperRow({
   disabled = false,
   expanded = true,
 }: HelperRowProps) {
-  const cardSizeClass = expanded ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-12 w-12';
-  const shelfMinHeight = expanded ? 'min-h-[7rem]' : 'min-h-[3.25rem]';
+  const cardSizeClass = expanded ? 'h-20 w-20 sm:h-24 sm:w-24' : 'h-12 w-12';
+  const shelfMinHeight = expanded ? 'min-h-[6.25rem]' : 'min-h-[3.25rem]';
 
   return (
     <div className="flex flex-col md:items-end">
@@ -52,7 +52,7 @@ export const HelperRow = memo(function HelperRow({
         </div>
       </div>
 
-      <div className={`flex flex-wrap items-center gap-3 transition-all duration-200 md:justify-end ${shelfMinHeight}`}>
+      <div className={`flex flex-wrap items-center gap-2.5 transition-all duration-200 md:justify-end ${shelfMinHeight}`}>
         {helpers.length === 0 ? (
           <span className="font-mono-type text-xs text-[#646669]/60">
             Single-use items appear here

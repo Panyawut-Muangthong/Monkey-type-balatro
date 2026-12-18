@@ -49,7 +49,7 @@ export function DifficultyModal({ onSelect, onClose }: DifficultyModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm overflow-y-auto">
-      <div className="animate-modal-in my-auto w-full max-w-3xl rounded-2xl border border-[#323437] bg-[#1e2022] p-6 shadow-2xl">
+      <div className="animate-modal-in my-auto w-full max-w-4xl rounded-2xl border border-[#323437] bg-[#1e2022] p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="rounded-full bg-[#e2b714]/15 px-3 py-0.5 font-mono-type text-xs font-bold uppercase tracking-widest text-[#e2b714]">

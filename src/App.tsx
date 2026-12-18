@@ -1109,7 +1109,7 @@ export function App() {
   ]);
 
   return (
-    <div className="relative min-h-screen bg-[#1e2022] text-[#d1d0c5] flex flex-col overflow-hidden">
+    <div className="relative min-h-screen bg-[#1e2022] text-[#d1d0c5] flex flex-col overflow-x-hidden">
       <ReactiveBackground
         ref={bgRef}
         tension={tension}
@@ -1120,7 +1120,7 @@ export function App() {
       {crtEnabled && <div className="crt-overlay" aria-hidden="true" />}
 
       {/* Top Bar */}
-      <header className="relative z-10 mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e2b714]/40 bg-[#e2b714]/15 font-mono-type text-lg font-bold text-[#e2b714] shadow-[0_0_15px_rgba(226,183,20,0.2)]">
             T
@@ -1219,7 +1219,7 @@ export function App() {
           onOpenSettings={() => setShowSettingsModal(true)}
         />
       ) : (
-        <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-4 px-4 pb-10 sm:px-6">
+        <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-start gap-3 px-4 pt-2 pb-8 sm:justify-center sm:px-6 sm:pt-0">
         <div className="flex items-center justify-end">
           <button
             type="button"

@@ -7,6 +7,7 @@ import {
   signOutUser,
   updateDisplayName,
 } from '../lib/supabase';
+import { GitHubIcon, GoogleIcon } from './ProviderIcons';
 
 interface ProfileModalProps {
   user: User;
@@ -139,7 +140,7 @@ export function ProfileModal({ user, onUserUpdated, onClose }: ProfileModalProps
 
           <div className="flex items-center justify-between rounded-xl border border-[#323437] bg-[#25272a] px-3.5 py-2.5">
             <div className="flex items-center gap-2.5">
-              <span className="text-base font-bold text-[#d1d0c5]">G</span>
+              <GoogleIcon className="h-4 w-4" />
               <span className="font-display text-sm font-bold text-[#d1d0c5]">Google</span>
             </div>
             {linked.google ? (
@@ -160,7 +161,7 @@ export function ProfileModal({ user, onUserUpdated, onClose }: ProfileModalProps
 
           <div className="flex items-center justify-between rounded-xl border border-[#323437] bg-[#25272a] px-3.5 py-2.5">
             <div className="flex items-center gap-2.5">
-              <span className="text-base">🐙</span>
+              <GitHubIcon className="h-4 w-4 text-[#d1d0c5]" />
               <span className="font-display text-sm font-bold text-[#d1d0c5]">GitHub</span>
             </div>
             {linked.github ? (

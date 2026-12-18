@@ -197,7 +197,7 @@ export function ShopModal({
         }`}
       />
 
-      <div className="animate-modal-in relative my-auto w-full max-w-4xl rounded-2xl border border-[#323437] bg-[#1e2022] p-5 shadow-2xl sm:p-6">
+      <div className="animate-modal-in relative my-auto w-full max-w-6xl rounded-2xl border border-[#323437] bg-[#1e2022] p-5 shadow-2xl sm:p-7">
         {/* Shop Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#323437] pb-4">
           <div>
@@ -357,8 +357,8 @@ export function ShopModal({
                   </div>
 
                   {/* Card Footer: Name + Price */}
-                  <div className="mt-2.5 flex w-full items-center justify-between gap-1.5">
-                    <h3 className="truncate font-display text-sm font-bold text-[#d1d0c5] group-hover:text-[#e2b714]">
+                  <div className="mt-3 flex w-full items-center justify-between gap-1.5">
+                    <h3 className="truncate font-display text-base font-bold text-[#d1d0c5] group-hover:text-[#e2b714]">
                       {title}
                     </h3>
                     <span
@@ -374,7 +374,7 @@ export function ShopModal({
                     </span>
                   </div>
 
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#d1d0c5]/75">
+                  <p className="mt-1.5 line-clamp-2 text-xs leading-snug text-[#d1d0c5]/80">
                     {description}
                   </p>
 

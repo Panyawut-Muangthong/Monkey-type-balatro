@@ -36,8 +36,8 @@ export const JokerRow = memo(function JokerRow({
   triggeredJokerIds,
   expanded = true,
 }: JokerRowProps) {
-  const cardSizeClass = expanded ? 'h-28 w-28 sm:h-32 sm:w-32' : 'h-12 w-12';
-  const shelfMinHeight = expanded ? 'min-h-[8rem]' : 'min-h-[3.25rem]';
+  const cardSizeClass = expanded ? 'h-20 w-20 sm:h-24 sm:w-24' : 'h-12 w-12';
+  const shelfMinHeight = expanded ? 'min-h-[6.25rem]' : 'min-h-[3.25rem]';
 
   return (
     <div className="flex flex-col">
@@ -57,7 +57,7 @@ export const JokerRow = memo(function JokerRow({
         </div>
       </div>
 
-      <div className={`flex flex-wrap items-center gap-3 transition-all duration-200 ${shelfMinHeight}`}>
+      <div className={`flex flex-wrap items-center gap-2.5 transition-all duration-200 ${shelfMinHeight}`}>
         {jokers.length === 0 ? (
           <span className="font-mono-type text-xs text-[#646669]/60">
             Clear a wave to buy Jokers...

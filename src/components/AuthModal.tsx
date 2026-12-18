@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { signInWithOAuth } from '../lib/supabase';
+import { GitHubIcon, GoogleIcon } from './ProviderIcons';
 
 interface AuthModalProps {
   onClose: () => void;
@@ -66,7 +67,7 @@ export function AuthModal({ onClose }: AuthModalProps) {
             onClick={() => handleOAuth('google')}
             className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-[#323437] bg-[#25272a] px-4 py-3 font-display text-sm font-bold text-[#d1d0c5] transition-all hover:border-[#009dff]/70 hover:bg-[#2c2e31] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <span className="text-lg">G</span>
+            <GoogleIcon className="h-5 w-5" />
             <span>
               {loadingProvider === 'google' ? 'Redirecting to Google...' : 'Continue with Google'}
             </span>
@@ -78,7 +79,7 @@ export function AuthModal({ onClose }: AuthModalProps) {
             onClick={() => handleOAuth('github')}
             className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-[#323437] bg-[#25272a] px-4 py-3 font-display text-sm font-bold text-[#d1d0c5] transition-all hover:border-[#e2b714]/70 hover:bg-[#2c2e31] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <span className="text-lg">🐙</span>
+            <GitHubIcon className="h-5 w-5" />
             <span>
               {loadingProvider === 'github' ? 'Redirecting to GitHub...' : 'Continue with GitHub'}
             </span>
